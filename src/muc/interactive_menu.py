@@ -1,22 +1,29 @@
 # Copyright (c) 2025. All rights reserved.
 """Enhanced interactive menu for MUC Soundboard."""
 
-import contextlib
-from datetime import UTC, datetime
+from __future__ import annotations
 
-import click
-import sounddevice as sd
-from pynput import keyboard
+import contextlib
+import threading
+import time
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any
+
+import rich_click as click
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
-from muc.audio_manager import AudioManager
 from muc.logging_config import get_logger
-from muc.metadata import MetadataManager
-from muc.profile_manager import ProfileManager
-from muc.search import SearchResult, search_sounds
-from muc.soundboard import Soundboard
+from muc.search import SearchResult, highlight_match, search_sounds
+
+if TYPE_CHECKING:
+    from muc.audio_manager import AudioManager
+    from muc.metadata import MetadataManager
+    from muc.profile_manager import ProfileManager
+    from muc.soundboard import Soundboard
+
+sd: Any = None
 
 logger = get_logger(__name__)
 
@@ -27,8 +34,10 @@ class InteractiveMenu:
     def __init__(
         self,
         console: Console,
-        soundboard: "Soundboard",
-        audio_manager: "AudioManager",
+        soundboard: Soundboard,
+        audio_manager: AudioManager,
+        metadata_manager: MetadataManager | None = None,
+        profile_manager: ProfileManager | None = None,
     ) -> None:
         """Initialize InteractiveMenu.
 
@@ -36,12 +45,15 @@ class InteractiveMenu:
             console: Rich console for output
             soundboard: Soundboard instance
             audio_manager: AudioManager instance
+            metadata_manager: Optional shared MetadataManager instance
+            profile_manager: Optional shared ProfileManager instance
 
         """
         self.console = console
         self.soundboard = soundboard
         self.audio_manager = audio_manager
-        self.metadata = MetadataManager()
+        self.metadata = metadata_manager or soundboard.metadata
+        self.profile_manager = profile_manager or soundboard.hotkey_manager.profile_manager
         self.last_played: str | None = None
         self.last_played_time: datetime | None = None
 
@@ -62,9 +74,14 @@ class InteractiveMenu:
         # Device name
         device_name = "Not configured"
         if self.audio_manager.output_device_id is not None:
+            global sd
+            if sd is None:
+                import sounddevice as _sd
+
+                sd = _sd
             try:
                 device = sd.query_devices(self.audio_manager.output_device_id)
-                device_name = str(device["name"])[:25]  # pyright: ignore[reportArgumentType, reportCallIssue]
+                device_name = str(device["name"])[:25]
             except (sd.PortAudioError, ValueError):
                 logger.debug("Could not query device name")
 
@@ -264,7 +281,7 @@ class InteractiveMenu:
         table.add_column("Match", style="cyan")
 
         for idx, result in enumerate(results, 1):
-            table.add_row(str(idx), result.name, result.match_type)
+            table.add_row(str(idx), highlight_match(result.name, query), result.match_type)
 
         self.console.print(table)
 
@@ -275,19 +292,25 @@ class InteractiveMenu:
     def _start_listening(self) -> None:
         """Start the hotkey listener."""
         self.console.print("\n[bold green]Listening for hotkeys...[/bold green]")
-        self.console.print("[dim]Press ESC to stop.[/dim]\n")
-        self.soundboard.start_listening()
+        self.console.print("[dim]Press Ctrl+Shift+Q or Ctrl+C to stop.[/dim]\n")
 
-        def on_press(key: keyboard.Key) -> bool | None:
-            if key == keyboard.Key.esc:
-                return False
-            return None
+        stop_event = threading.Event()
+        self.soundboard.defer_metadata_writes = True
+        self.soundboard.start_listening(extra_hotkeys={"<ctrl>+<shift>+q": stop_event.set})
 
-        with keyboard.Listener(on_press=on_press) as listener:  # pyright: ignore[reportArgumentType]
-            listener.join()
-
-        self.soundboard.stop_listening()
-        self.console.print("[yellow]Stopped listening.[/yellow]")
+        last_flush = time.monotonic()
+        try:
+            while not stop_event.wait(0.25):
+                if time.monotonic() - last_flush >= 5.0:
+                    self.soundboard.metadata.flush()
+                    last_flush = time.monotonic()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            self.soundboard.stop_listening()
+            self.soundboard.metadata.flush()
+            self.soundboard.defer_metadata_writes = False
+            self.console.print("[yellow]Stopped listening.[/yellow]")
 
     def _stop_sound(self) -> None:
         """Stop currently playing audio."""
@@ -303,10 +326,12 @@ class InteractiveMenu:
         self.audio_manager.print_devices()
         device_id = click.prompt("Enter device ID", type=int)
         if self.audio_manager.set_output_device(device_id):
-            pm = ProfileManager()
-            profile = pm.get_active_profile()
+            device_name, hostapi = self.audio_manager.get_device_identity(device_id)
+            profile = self.profile_manager.get_active_profile()
             profile.output_device_id = device_id
-            pm.save_profile(profile)
+            profile.output_device_name = device_name
+            profile.output_hostapi = hostapi
+            self.profile_manager.save_profile(profile)
 
     def _adjust_volume(self) -> None:
         """Adjust the playback volume."""
@@ -317,10 +342,9 @@ class InteractiveMenu:
             type=click.IntRange(0, 100),
         )
         self.audio_manager.set_volume(volume_input / 100.0)
-        pm = ProfileManager()
-        profile = pm.get_active_profile()
+        profile = self.profile_manager.get_active_profile()
         profile.volume = self.audio_manager.volume
-        pm.save_profile(profile)
+        self.profile_manager.save_profile(profile)
 
     def _auto_play(self) -> None:
         """Auto-play all sounds."""
@@ -347,7 +371,7 @@ class InteractiveMenu:
 
         for idx, result in enumerate(results, 1):
             score_pct = f"{int(result.score * 100)}%"
-            table.add_row(str(idx), result.name, result.match_type, score_pct)
+            table.add_row(str(idx), highlight_match(result.name, query), result.match_type, score_pct)
 
         self.console.print(table)
 

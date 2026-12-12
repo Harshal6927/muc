@@ -1,9 +1,8 @@
 # Copyright (c) 2025. All rights reserved.
 """Validation utilities for MUC Soundboard."""
 
-import json
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 import sounddevice as sd
 import soundfile as sf
@@ -13,8 +12,6 @@ from muc.exceptions import (
     AudioFileNotFoundError,
     AudioFileTooLargeError,
     AudioFileUnsupportedError,
-    ConfigCorruptedError,
-    ConfigInvalidFieldError,
     DeviceNoOutputError,
     DeviceNotFoundError,
 )
@@ -48,6 +45,7 @@ class DeviceInfo(NamedTuple):
     input_channels: int
     output_channels: int
     is_valid_output: bool
+    hostapi: str | None = None
 
 
 def validate_audio_file(file_path: Path, *, warn_long_duration: bool = True) -> AudioFileInfo:
@@ -184,6 +182,16 @@ def validate_device(device_id: int) -> DeviceInfo:
             details={"device_id": device_id, "name": name},
         )
 
+    hostapi_name: str | None = None
+    try:
+        hostapi_idx = device_dict.get("hostapi")
+        if isinstance(hostapi_idx, int) and not isinstance(hostapi_idx, bool):
+            hostapis: Any = sd.query_hostapis()
+            if 0 <= hostapi_idx < len(hostapis):
+                hostapi_name = str(hostapis[hostapi_idx]["name"])
+    except Exception:
+        hostapi_name = None
+
     logger.debug(f"Device valid: {name} (outputs={output_channels})")
 
     return DeviceInfo(
@@ -192,6 +200,7 @@ def validate_device(device_id: int) -> DeviceInfo:
         input_channels=input_channels,
         output_channels=output_channels,
         is_valid_output=True,
+        hostapi=hostapi_name,
     )
 
 
@@ -209,107 +218,3 @@ def validate_device_safe(device_id: int) -> DeviceInfo | None:
         return validate_device(device_id)
     except (DeviceNotFoundError, DeviceNoOutputError):
         return None
-
-
-def validate_config_data(data: dict) -> dict:
-    """Validate configuration data and return sanitized version.
-
-    Args:
-        data: Raw configuration dictionary
-
-    Returns:
-        Validated and sanitized configuration
-
-    """
-    logger.debug("Validating configuration data")
-
-    validated = {}
-    errors = []
-
-    # Validate output_device_id
-    device_id = data.get("output_device_id")
-    if device_id is not None:
-        if not isinstance(device_id, int) or device_id < 0:
-            errors.append(f"output_device_id must be a non-negative integer, got: {device_id}")
-        else:
-            validated["output_device_id"] = device_id
-
-    # Validate volume
-    volume = data.get("volume", 1.0)
-    if not isinstance(volume, int | float):
-        errors.append(f"volume must be a number, got: {type(volume).__name__}")
-    elif not 0.0 <= volume <= 1.0:
-        logger.warning(f"Volume {volume} out of range, clamping to [0.0, 1.0]")
-        validated["volume"] = max(0.0, min(1.0, float(volume)))
-    else:
-        validated["volume"] = float(volume)
-
-    # Validate sounds_dir
-    sounds_dir = data.get("sounds_dir")
-    if sounds_dir is not None:
-        if not isinstance(sounds_dir, str):
-            errors.append(f"sounds_dir must be a string, got: {type(sounds_dir).__name__}")
-        else:
-            validated["sounds_dir"] = sounds_dir
-
-    # Validate hotkeys
-    hotkeys = data.get("hotkeys", {})
-    if not isinstance(hotkeys, dict):
-        errors.append(f"hotkeys must be a dictionary, got: {type(hotkeys).__name__}")
-    else:
-        validated["hotkeys"] = hotkeys
-
-    # Validate hotkey_mode
-    hotkey_mode = data.get("hotkey_mode", "merged")
-    valid_modes = {"default", "custom", "merged"}
-    if hotkey_mode not in valid_modes:
-        logger.warning(f"Invalid hotkey_mode '{hotkey_mode}', using 'merged'")
-        validated["hotkey_mode"] = "merged"
-    else:
-        validated["hotkey_mode"] = hotkey_mode
-
-    if errors:
-        raise ConfigInvalidFieldError(
-            "Invalid configuration values",
-            suggestion="Check your config file at ~/.muc/config.json",
-            details={"errors": errors},
-        )
-
-    logger.debug("Configuration validation passed")
-    return validated
-
-
-def validate_config_file(config_path: Path) -> dict:
-    """Load and validate a configuration file.
-
-    Args:
-        config_path: Path to the config file
-
-    Returns:
-        Validated configuration dictionary
-
-    """
-    logger.debug(f"Loading config from: {config_path}")
-
-    if not config_path.exists():
-        logger.info("Config file not found, using defaults")
-        return {}
-
-    try:
-        with config_path.open(encoding="utf-8") as f:
-            data = json.load(f)
-    except json.JSONDecodeError as e:
-        logger.exception("Config file corrupted")
-        raise ConfigCorruptedError(
-            "Configuration file contains invalid JSON",
-            suggestion="Delete the file and run 'muc setup' to recreate it",
-            details={"path": str(config_path), "error": str(e)},
-        ) from e
-    except OSError as e:
-        logger.exception("Cannot read config file")
-        raise ConfigCorruptedError(
-            f"Cannot read configuration file: {e}",
-            details={"path": str(config_path)},
-        ) from e
-
-    return validate_config_data(data)

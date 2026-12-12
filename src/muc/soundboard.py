@@ -2,9 +2,10 @@
 """Soundboard with hotkey bindings for playing audio files."""
 
 import random
+from collections.abc import Callable
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
-from pynput import keyboard
 from rich.console import Console
 from rich.table import Table
 
@@ -12,9 +13,14 @@ from muc.audio_manager import AudioManager
 from muc.hotkey_manager import HotkeyManager
 from muc.logging_config import get_logger
 from muc.metadata import MetadataManager
-from muc.profile_manager import ProfileManager
+from muc.scan_cache import ScanCache
 from muc.sounds_directories import SoundsDirectoryManager
 from muc.validators import SUPPORTED_FORMATS, validate_audio_file_safe
+
+if TYPE_CHECKING:
+    from pynput import keyboard as pynput_keyboard
+
+keyboard: Any = None
 
 logger = get_logger(__name__)
 
@@ -30,6 +36,9 @@ class Soundboard:
         metadata_manager: MetadataManager | None = None,
         hotkey_manager: HotkeyManager | None = None,
         sounds_dirs: list[Path] | None = None,
+        scan_cache: ScanCache | None = None,
+        on_hotkey_play: Callable[[str, str], None] | None = None,
+        defer_metadata_writes: bool = False,
     ) -> None:
         """Initialize the Soundboard.
 
@@ -40,16 +49,22 @@ class Soundboard:
             metadata_manager: MetadataManager instance (creates new if None)
             hotkey_manager: HotkeyManager instance (creates new if None)
             sounds_dirs: List of directories to scan for sounds (preferred)
+            scan_cache: Persistent ScanCache instance (creates new if None)
+            on_hotkey_play: Optional callback invoked with (sound_name, hotkey) when a hotkey starts playback
+            defer_metadata_writes: Whether hotkey play recording defers disk writes until flush()
 
         """
         self.audio_manager = audio_manager
         self.console = console or Console()
         self.metadata = metadata_manager or MetadataManager()
         self.hotkey_manager = hotkey_manager or HotkeyManager()
+        self.scan_cache = scan_cache or ScanCache()
+        self.on_hotkey_play: Callable[[str, str], None] | None = on_hotkey_play
+        self.defer_metadata_writes: bool = defer_metadata_writes
         self.sounds: dict[str, Path] = {}
         self.sound_sources: dict[str, Path] = {}  # Track which directory each sound came from
         self.hotkeys: dict[str, str] = {}
-        self.listener: keyboard.GlobalHotKeys | None = None
+        self.listener: pynput_keyboard.GlobalHotKeys | None = None
         self.invalid_files: list[tuple[Path, str]] = []  # Track invalid files
 
         # Set up sounds directories
@@ -80,8 +95,8 @@ class Soundboard:
             all_sounds = dir_manager.scan_all()
 
             for sound_name, (source_dir, audio_file) in all_sounds.items():
-                # Validate the audio file
-                file_info = validate_audio_file_safe(audio_file)
+                # Validate the audio file (cached by mtime + size)
+                file_info = self.scan_cache.get_or_validate(audio_file, validate_audio_file_safe)
 
                 if file_info.is_valid:
                     self.sounds[sound_name] = audio_file
@@ -100,12 +115,10 @@ class Soundboard:
                 )
                 return
 
-            supported_extensions = list(SUPPORTED_FORMATS)
-
             for audio_file in sounds_dir.rglob("*"):
-                if audio_file.suffix.lower() in supported_extensions:
-                    # Validate the audio file
-                    file_info = validate_audio_file_safe(audio_file)
+                if audio_file.is_file() and audio_file.suffix.lower() in SUPPORTED_FORMATS:
+                    # Validate the audio file (cached by mtime + size)
+                    file_info = self.scan_cache.get_or_validate(audio_file, validate_audio_file_safe)
 
                     if file_info.is_valid:
                         sound_name = audio_file.stem
@@ -115,6 +128,8 @@ class Soundboard:
                     else:
                         self.invalid_files.append((audio_file, file_info.error or "Unknown error"))
                         logger.warning(f"Invalid audio file: {audio_file} - {file_info.error}")
+
+        self.scan_cache.save()
 
         if self.sounds:
             logger.info(f"Found {len(self.sounds)} valid audio files")
@@ -155,7 +170,7 @@ class Soundboard:
             mode: Hotkey mode ("default", "custom", "merged"). Uses profile if None.
 
         """
-        pm = ProfileManager()
+        pm = self.hotkey_manager.profile_manager
         profile = pm.get_active_profile()
         mode = mode or profile.hotkey_mode
 
@@ -187,11 +202,12 @@ class Soundboard:
         self.console.print(f"[green]✓[/green] Bound {key} to {sound_name}")
         return True
 
-    def _create_hotkey_handler(self, sound_name: str):  # noqa: ANN202
+    def _create_hotkey_handler(self, sound_name: str, hotkey: str = "") -> Callable[[], None]:
         """Create a handler function for a specific sound.
 
         Args:
             sound_name: Name of the sound to play
+            hotkey: Hotkey string bound to this handler
 
         Returns:
             Handler function that plays the specified sound
@@ -203,15 +219,22 @@ class Soundboard:
             if audio_file:
                 # Get per-sound volume from metadata
                 meta = self.metadata.get_metadata(sound_name)
-                self.audio_manager.play_audio(audio_file, sound_volume=meta.volume)
-                # Record play
-                self.metadata.record_play(sound_name)
+                if self.audio_manager.play_audio(audio_file, sound_volume=meta.volume):
+                    if self.on_hotkey_play is not None:
+                        self.on_hotkey_play(sound_name, hotkey)
+                    # Record play
+                    self.metadata.record_play(sound_name, save=not self.defer_metadata_writes)
 
         return handler
 
-    def start_listening(self) -> None:
-        """Start listening for hotkeys."""
-        if not self.hotkeys:
+    def start_listening(self, extra_hotkeys: dict[str, Callable[[], None]] | None = None) -> None:
+        """Start listening for hotkeys.
+
+        Args:
+            extra_hotkeys: Optional extra hotkey callbacks (e.g. quit key) to register
+
+        """
+        if not self.hotkeys and not extra_hotkeys:
             logger.warning("No hotkeys configured")
             self.console.print(
                 "[yellow]⚠[/yellow] No hotkeys configured. Use setup_default_hotkeys() first.",
@@ -219,16 +242,24 @@ class Soundboard:
             return
 
         # Create handler mapping
-        handlers = {}
+        handlers: dict[str, Callable[[], None]] = {}
         for key, sound_name in self.hotkeys.items():
-            handlers[key] = self._create_hotkey_handler(sound_name)
+            handlers[key] = self._create_hotkey_handler(sound_name, key)
+        if extra_hotkeys:
+            handlers.update(extra_hotkeys)
 
         # Stop existing listener if any
         self.stop_listening()
 
         try:
-            self.listener = keyboard.GlobalHotKeys(handlers)
-            self.listener.start()
+            kb = keyboard
+            if kb is None:
+                from pynput import keyboard as pynput_kb
+
+                kb = pynput_kb
+            self.listener = kb.GlobalHotKeys(handlers)
+            if self.listener is not None:
+                self.listener.start()
             logger.info("Hotkey listener started")
         except (OSError, RuntimeError) as e:
             logger.exception("Failed to start hotkey listener")
@@ -241,12 +272,13 @@ class Soundboard:
             self.listener = None
             logger.debug("Hotkey listener stopped")
 
-    def play_sound(self, sound_name: str, *, blocking: bool = False) -> bool:
+    def play_sound(self, sound_name: str, *, blocking: bool = False, max_duration: float | None = None) -> bool:
         """Manually play a sound by name.
 
         Args:
             sound_name: Name of the sound to play
             blocking: If True, wait for playback to finish
+            max_duration: Optional maximum playback duration in seconds
 
         Returns:
             True if playback started successfully
@@ -257,11 +289,13 @@ class Soundboard:
             logger.debug(f"Playing sound: {sound_name}")
             # Get per-sound volume from metadata
             meta = self.metadata.get_metadata(sound_name)
-            result = self.audio_manager.play_audio(
-                audio_file,
-                blocking=blocking,
-                sound_volume=meta.volume,
-            )
+            play_kwargs: dict[str, Any] = {
+                "blocking": blocking,
+                "sound_volume": meta.volume,
+            }
+            if max_duration is not None:
+                play_kwargs["max_duration"] = max_duration
+            result = self.audio_manager.play_audio(audio_file, **play_kwargs)
             if result:
                 # Record play
                 self.metadata.record_play(sound_name)
@@ -320,8 +354,9 @@ class Soundboard:
         table.add_column("Sound Name", style="white")
         table.add_column("Hotkey", style="green", justify="center")
 
+        sound_to_hotkey = {v: k for k, v in self.hotkeys.items()}
         for idx, name in enumerate(sorted(self.sounds.keys()), 1):
-            hotkey = next((k for k, v in self.hotkeys.items() if v == name), None)
+            hotkey = sound_to_hotkey.get(name)
             hotkey_display = hotkey.upper() if hotkey else "-"
             table.add_row(str(idx), name, hotkey_display)
 

@@ -4,7 +4,7 @@
 import json
 import tempfile
 from collections.abc import Iterator
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -117,6 +117,46 @@ class TestProfile:
         assert profile.display_name == "Test Profile"
         assert profile.description == "A test"
         assert profile.volume == 0.6
+        assert profile.created_at.tzinfo == UTC
+        assert profile.updated_at.tzinfo == UTC
+
+    def test_profile_timestamps_are_utc_aware(self) -> None:
+        """Test that default created_at and updated_at are UTC-aware."""
+        profile = Profile(name="utc_test")
+        assert profile.created_at.tzinfo == UTC
+        assert profile.updated_at.tzinfo == UTC
+
+    def test_profile_extended_settings_properties(self) -> None:
+        """Test new device and cache settings properties and defaults."""
+        profile = Profile(name="test")
+        assert profile.output_device_name is None
+        assert profile.output_hostapi is None
+        assert profile.cache_enabled is True
+        assert profile.cache_size_mb == 100
+        assert profile.preload_mode is None
+
+        profile.output_device_name = "CABLE Input (VB-Audio Virtual Cable)"
+        profile.output_hostapi = "Windows WASAPI"
+        profile.cache_enabled = False
+        profile.cache_size_mb = 256
+        profile.preload_mode = "eager"
+
+        assert profile.output_device_name == "CABLE Input (VB-Audio Virtual Cable)"
+        assert profile.output_hostapi == "Windows WASAPI"
+        assert profile.cache_enabled is False
+        assert profile.cache_size_mb == 256
+        assert profile.preload_mode == "eager"
+
+    def test_profile_get_sounds_paths(self) -> None:
+        """Test get_sounds_paths resolution order."""
+        multi = Profile(name="multi", settings={"sounds_dirs": ["/a", "/b"]})
+        assert multi.get_sounds_paths() == [Path("/a"), Path("/b")]
+
+        single = Profile(name="single", settings={"sounds_dir": "/single"})
+        assert single.get_sounds_paths() == [Path("/single")]
+
+        empty = Profile(name="empty")
+        assert empty.get_sounds_paths() == [Path.cwd() / "sounds"]
 
 
 class TestProfileManager:
@@ -230,6 +270,25 @@ class TestProfileManager:
         assert copy.volume == 0.7
         assert copy.output_device_id == 5
 
+    def test_create_profile_copy_from_deep_copies_nested_settings(self, manager: ProfileManager) -> None:
+        """Test that mutating copied hotkeys or sounds_dirs does not affect source."""
+        source = manager.get_profile("default")
+        assert source is not None
+        source.hotkeys = {"<f1>": "airhorn"}
+        source.sounds_dirs = ["/sounds/a", "/sounds/b"]
+        manager.save_profile(source)
+
+        copied = manager.create_profile("copied", copy_from="default")
+        copied.hotkeys["<f2>"] = "rimshot"
+        copied.sounds_dirs.append("/sounds/c")
+
+        reloaded_source = manager.get_profile("default")
+        assert reloaded_source is not None
+        assert source.hotkeys == {"<f1>": "airhorn"}
+        assert source.sounds_dirs == ["/sounds/a", "/sounds/b"]
+        assert reloaded_source.hotkeys == {"<f1>": "airhorn"}
+        assert reloaded_source.sounds_dirs == ["/sounds/a", "/sounds/b"]
+
     def test_create_profile_copy_from_nonexistent(self, manager: ProfileManager) -> None:
         """Test that copying from nonexistent profile raises ValueError."""
         with pytest.raises(ValueError, match="not found"):
@@ -258,6 +317,48 @@ class TestProfileManager:
 
         manager.delete_profile("active_profile")
         assert manager.active_profile_name == "default"
+
+    def test_delete_custom_default_profile_raises(self, manager: ProfileManager) -> None:
+        """Test that deleting the configured default_profile_name raises ValueError."""
+        manager.create_profile("custom_default")
+        manager.set_default_profile("custom_default")
+
+        with pytest.raises(ValueError, match="Cannot delete the default profile"):
+            manager.delete_profile("custom_default")
+
+    def test_delete_active_profile_switches_to_custom_default(self, manager: ProfileManager) -> None:
+        """Test deleting active profile switches active_profile_name to custom default_profile_name."""
+        manager.create_profile("custom_default")
+        manager.set_default_profile("custom_default")
+        manager.create_profile("temporary")
+        manager.switch_profile("temporary")
+
+        assert manager.delete_profile("temporary")
+        assert manager.active_profile_name == "custom_default"
+
+    def test_get_active_profile_falls_back_to_default_profile_name(self, manager: ProfileManager) -> None:
+        """Test get_active_profile falls back to default_profile_name before 'default'."""
+        manager.create_profile("custom_default")
+        manager.set_default_profile("custom_default")
+        manager.active_profile_name = "missing_profile"
+
+        active = manager.get_active_profile()
+        assert active.name == "custom_default"
+
+    @pytest.mark.parametrize(
+        "unsafe_name",
+        ["", "   ", "../evil", "..\\evil", "sub/dir", "sub\\dir", "bad\x00name", ".."],
+    )
+    def test_rejects_unsafe_profile_names(self, manager: ProfileManager, unsafe_name: str) -> None:
+        """Test that path traversal and empty profile names are rejected."""
+        with pytest.raises(ValueError):
+            manager.get_profile(unsafe_name)
+        with pytest.raises(ValueError):
+            manager.save_profile(Profile(name=unsafe_name))
+        with pytest.raises(ValueError):
+            manager.create_profile(unsafe_name)
+        with pytest.raises(ValueError):
+            manager.delete_profile(unsafe_name)
 
     def test_switch_profile(self, manager: ProfileManager) -> None:
         """Test switching profiles."""

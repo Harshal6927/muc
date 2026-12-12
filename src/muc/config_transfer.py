@@ -1,6 +1,7 @@
 # Copyright (c) 2025. All rights reserved.
 """Configuration export/import functionality for MUC Soundboard."""
 
+import copy
 import json
 import sys
 import zipfile
@@ -8,7 +9,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from muc.logging_config import get_logger
-from muc.profile_manager import Profile, ProfileManager
+from muc.profile_manager import Profile, ProfileManager, validate_profile_name
 
 logger = get_logger(__name__)
 
@@ -58,7 +59,7 @@ class ConfigTransfer:
             "_export_version": self.EXPORT_VERSION,
             "_exported_at": datetime.now(tz=UTC).isoformat(),
             "_source_platform": self._get_platform(),
-            "profile": profile.to_dict(),
+            "profile": copy.deepcopy(profile.to_dict()),
         }
 
         # Optionally remove hotkeys
@@ -76,13 +77,25 @@ class ConfigTransfer:
                     settings["sounds_dir"] = "$SOUNDS_DIR"
 
             if "sounds_dirs" in settings:
-                portable_dirs = []
-                for dir_path in settings["sounds_dirs"]:
+                raw_dirs = settings["sounds_dirs"]
+                portable_dirs: list[str] = []
+                seen_labels: set[str] = set()
+                for idx, dir_path in enumerate(raw_dirs):
                     path = Path(dir_path)
-                    if path.exists():
-                        portable_dirs.append(f"$SOUNDS_DIR/{path.name}")
+                    if idx == 0 and len(raw_dirs) == 1:
+                        entry = f"$SOUNDS_DIR/{path.name}" if path.exists() and path.name else "$SOUNDS_DIR"
                     else:
-                        portable_dirs.append("$SOUNDS_DIR")
+                        label = path.name or f"dir_{idx}"
+                        if label in seen_labels:
+                            suffix = idx
+                            candidate = f"{label}_{suffix}"
+                            while candidate in seen_labels:
+                                suffix += 1
+                                candidate = f"{label}_{suffix}"
+                            label = candidate
+                        seen_labels.add(label)
+                        entry = f"$SOUNDS_DIR/{label}"
+                    portable_dirs.append(entry)
                 settings["sounds_dirs"] = portable_dirs
 
         # Ensure output has .json extension
@@ -169,9 +182,18 @@ class ConfigTransfer:
 
         profile_data = data.get("profile", {})
 
-        # Apply new name if provided
-        if new_name:
-            profile_data["name"] = new_name.lower().replace(" ", "_")
+        # Validate and apply profile name
+        if new_name is not None:
+            validate_profile_name(new_name)
+            name = new_name.lower().replace(" ", "_")
+            validate_profile_name(name)
+        else:
+            raw_name = profile_data.get("name", "imported")
+            if not isinstance(raw_name, str):
+                raise ValueError("Profile name must be a string")
+            name = validate_profile_name(raw_name)
+
+        profile_data["name"] = name
 
         # Resolve portable paths
         settings = profile_data.get("settings", {})
@@ -183,16 +205,38 @@ class ConfigTransfer:
                 settings["sounds_dir"] = default_sounds_dir
 
         if "sounds_dirs" in settings:
-            resolved_dirs = []
+            base_sounds_path = Path(default_sounds_dir)
+            base_resolved = base_sounds_path.resolve()
+            resolved_dirs: list[str] = []
             for dir_path in settings["sounds_dirs"]:
-                if dir_path.startswith("$SOUNDS_DIR"):
-                    resolved_dirs.append(default_sounds_dir)
+                if dir_path == "$SOUNDS_DIR":
+                    resolved = default_sounds_dir
+                elif dir_path.startswith("$SOUNDS_DIR/"):
+                    rel = dir_path[len("$SOUNDS_DIR/") :]
+                    if rel:
+                        candidate = (base_sounds_path / rel).resolve()
+                        if not candidate.is_relative_to(base_resolved):
+                            raise ValueError(f"Unsafe portable path: {dir_path!r}")
+                        resolved = str(base_sounds_path / rel)
+                    else:
+                        resolved = default_sounds_dir
+                elif dir_path.startswith("$SOUNDS_DIR_"):
+                    suffix = dir_path[len("$SOUNDS_DIR_") :].lstrip("/\\")
+                    if suffix:
+                        candidate = (base_sounds_path / suffix).resolve()
+                        if not candidate.is_relative_to(base_resolved):
+                            raise ValueError(f"Unsafe portable path: {dir_path!r}")
+                        resolved = str(base_sounds_path / suffix)
+                    else:
+                        resolved = default_sounds_dir
                 else:
-                    resolved_dirs.append(dir_path)
+                    resolved = dir_path
+
+                if resolved not in resolved_dirs:
+                    resolved_dirs.append(resolved)
             settings["sounds_dirs"] = resolved_dirs
 
         # Check for existing
-        name = profile_data.get("name", "imported")
         if self.profile_manager.get_profile(name) and not overwrite:
             raise ValueError(f"Profile '{name}' already exists. Use --overwrite to replace.")
 
@@ -223,11 +267,21 @@ class ConfigTransfer:
         with zipfile.ZipFile(archive_path, "r") as zf:
             for name in zf.namelist():
                 if name.startswith("profiles/") and name.endswith(".json"):
+                    zip_parts = Path(name).parts
+                    if ".." in zip_parts or len(zip_parts) != 2:
+                        raise ValueError(f"Unsafe archive entry path: {name!r}")
+
                     content = zf.read(name).decode("utf-8")
                     data = json.loads(content)
                     profile_data = data.get("profile", {})
 
-                    profile_name = profile_data.get("name", Path(name).stem)
+                    raw_name = profile_data.get("name")
+                    if raw_name is None:
+                        raw_name = Path(name).stem
+                    if not isinstance(raw_name, str):
+                        raise ValueError("Profile name must be a string")
+                    profile_name = validate_profile_name(raw_name)
+                    profile_data["name"] = profile_name
 
                     if self.profile_manager.get_profile(profile_name) and not overwrite:
                         logger.warning(f"Skipping existing profile: {profile_name}")

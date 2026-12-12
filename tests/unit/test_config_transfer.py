@@ -290,3 +290,121 @@ class TestConfigTransfer:
         platform = ConfigTransfer._get_platform()
         assert isinstance(platform, str)
         assert len(platform) > 0
+
+    def test_export_import_multi_sounds_dirs_preserves_distinct_paths(
+        self,
+        transfer: ConfigTransfer,
+        manager: ProfileManager,
+        temp_base_dir: Path,
+        temp_output_dir: Path,
+    ) -> None:
+        """Test exporting and importing multi-dir sounds_dirs with same basenames does not collide."""
+        dir_a = temp_base_dir / "pack_one" / "sfx"
+        dir_b = temp_base_dir / "pack_two" / "sfx"
+        dir_a.mkdir(parents=True)
+        dir_b.mkdir(parents=True)
+
+        profile = manager.create_profile("multi_dir")
+        profile.sounds_dirs = [str(dir_a), str(dir_b)]
+        manager.save_profile(profile)
+
+        export_path = temp_output_dir / "multi.json"
+        transfer.export_profile("multi_dir", export_path, portable_paths=True)
+
+        with export_path.open(encoding="utf-8") as f:
+            exported = json.load(f)
+        exported_dirs = exported["profile"]["settings"]["sounds_dirs"]
+        assert len(exported_dirs) == 2
+        assert len(set(exported_dirs)) == 2
+
+        target_root = temp_output_dir / "imported_sounds"
+        imported = transfer.import_profile(
+            export_path,
+            new_name="multi_dir_imported",
+            sounds_dir=target_root,
+        )
+        assert len(imported.sounds_dirs) == 2
+        assert len(set(imported.sounds_dirs)) == 2
+        assert all(Path(d).is_relative_to(target_root) for d in imported.sounds_dirs)
+
+    def test_import_profile_deduplicates_identical_portable_dirs(
+        self,
+        transfer: ConfigTransfer,
+        temp_output_dir: Path,
+    ) -> None:
+        """Test that duplicate resolved sounds_dirs entries are deduplicated on import."""
+        export_data = {
+            "_export_version": 1,
+            "profile": {
+                "name": "dedup_test",
+                "settings": {"sounds_dirs": ["$SOUNDS_DIR", "$SOUNDS_DIR"]},
+            },
+        }
+        export_file = temp_output_dir / "dedup.json"
+        export_file.write_text(json.dumps(export_data), encoding="utf-8")
+
+        target_root = temp_output_dir / "sounds"
+        imported = transfer.import_profile(export_file, sounds_dir=target_root)
+        assert imported.sounds_dirs == [str(target_root)]
+
+    @pytest.mark.parametrize(
+        "unsafe_name",
+        ["", "   ", "../evil", "..\\evil", "sub/evil", "sub\\evil", "bad\x00name"],
+    )
+    def test_import_profile_rejects_unsafe_names(
+        self,
+        transfer: ConfigTransfer,
+        temp_output_dir: Path,
+        unsafe_name: str,
+    ) -> None:
+        """Test that import_profile rejects path-traversal or empty profile names."""
+        valid_export = temp_output_dir / "valid.json"
+        transfer.export_profile("default", valid_export)
+
+        with pytest.raises(ValueError):
+            transfer.import_profile(valid_export, new_name=unsafe_name)
+
+        bad_export = temp_output_dir / "bad_name.json"
+        bad_export.write_text(
+            json.dumps({"_export_version": 1, "profile": {"name": unsafe_name}}),
+            encoding="utf-8",
+        )
+        with pytest.raises(ValueError):
+            transfer.import_profile(bad_export)
+
+    @pytest.mark.parametrize(
+        "unsafe_name",
+        ["", "   ", "../evil", "..\\evil", "sub/evil", "sub\\evil", "bad\x00name"],
+    )
+    def test_import_all_rejects_unsafe_profile_names(
+        self,
+        transfer: ConfigTransfer,
+        temp_output_dir: Path,
+        unsafe_name: str,
+    ) -> None:
+        """Test that import_all rejects unsafe profile names inside archive entries."""
+        archive_path = temp_output_dir / "malicious.zip"
+        with zipfile.ZipFile(archive_path, "w") as zf:
+            zf.writestr(
+                "profiles/evil.json",
+                json.dumps({"_export_version": 1, "profile": {"name": unsafe_name}}),
+            )
+
+        with pytest.raises(ValueError):
+            transfer.import_all(archive_path)
+
+    def test_import_all_rejects_unsafe_zip_entry_path(
+        self,
+        transfer: ConfigTransfer,
+        temp_output_dir: Path,
+    ) -> None:
+        """Test that import_all rejects archive entry paths containing traversal."""
+        archive_path = temp_output_dir / "traversal.zip"
+        with zipfile.ZipFile(archive_path, "w") as zf:
+            zf.writestr(
+                "profiles/../evil.json",
+                json.dumps({"_export_version": 1, "profile": {"name": "safe"}}),
+            )
+
+        with pytest.raises(ValueError):
+            transfer.import_all(archive_path)

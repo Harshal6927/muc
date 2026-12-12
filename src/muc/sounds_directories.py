@@ -83,7 +83,7 @@ class SoundsDirectoryManager:
                 continue
 
             for audio_file in directory.rglob("*"):
-                if audio_file.suffix.lower() in SUPPORTED_FORMATS:
+                if audio_file.is_file() and audio_file.suffix.lower() in SUPPORTED_FORMATS:
                     name = audio_file.stem
                     if name in sounds:
                         _, old_path = sounds[name]
@@ -112,7 +112,7 @@ class SoundsDirectoryManager:
             return sounds
 
         for audio_file in directory.rglob("*"):
-            if audio_file.suffix.lower() in SUPPORTED_FORMATS:
+            if audio_file.is_file() and audio_file.suffix.lower() in SUPPORTED_FORMATS:
                 name = audio_file.stem
                 sounds[name] = audio_file
 
@@ -128,7 +128,7 @@ class SoundsDirectoryManager:
         counts: dict[Path, int] = {}
         for directory in self.directories:
             if directory.exists():
-                count = sum(1 for f in directory.rglob("*") if f.suffix.lower() in SUPPORTED_FORMATS)
+                count = sum(1 for f in directory.rglob("*") if f.is_file() and f.suffix.lower() in SUPPORTED_FORMATS)
                 counts[directory] = count
             else:
                 counts[directory] = 0
@@ -149,7 +149,7 @@ class SoundsDirectoryManager:
 
         for idx, directory in enumerate(self.directories, 1):
             if directory.exists():
-                count = sum(1 for f in directory.rglob("*") if f.suffix.lower() in SUPPORTED_FORMATS)
+                count = sum(1 for f in directory.rglob("*") if f.is_file() and f.suffix.lower() in SUPPORTED_FORMATS)
                 status = "[green]OK[/green]"
             else:
                 count = 0
@@ -204,7 +204,7 @@ class SoundsDirectoryManager:
                 continue
 
             for audio_file in directory.rglob("*"):
-                if audio_file.suffix.lower() in SUPPORTED_FORMATS and audio_file.stem == name:
+                if audio_file.is_file() and audio_file.suffix.lower() in SUPPORTED_FORMATS and audio_file.stem == name:
                     result = (directory, audio_file)
                     # Continue searching to get the last match
 
@@ -224,7 +224,7 @@ class SoundsDirectoryManager:
                 continue
 
             for audio_file in directory.rglob("*"):
-                if audio_file.suffix.lower() in SUPPORTED_FORMATS:
+                if audio_file.is_file() and audio_file.suffix.lower() in SUPPORTED_FORMATS:
                     name = audio_file.stem
                     if name not in all_sounds:
                         all_sounds[name] = []

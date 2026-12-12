@@ -1,15 +1,64 @@
 # Copyright (c) 2025. All rights reserved.
 """Profile management for MUC Soundboard."""
 
+import copy
 import json
+import threading
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from muc.logging_config import get_logger
+from muc.persistence import atomic_write_json
 
 logger = get_logger(__name__)
+
+
+def validate_profile_name(name: str) -> str:
+    """Validate that a profile name is safe and contains no path traversal.
+
+    Args:
+        name: Profile name to validate.
+
+    Returns:
+        Validated profile name.
+
+    Raises:
+        ValueError: If the profile name is empty or contains unsafe path characters.
+
+    """
+    if not name or not name.strip():
+        raise ValueError("Profile name cannot be empty")
+    if "\x00" in name or ".." in name or "/" in name or "\\" in name:
+        raise ValueError(f"Invalid profile name: {name!r}")
+    return name
+
+
+def _parse_iso_utc(value: str | None) -> datetime:
+    """Parse an ISO 8601 timestamp, normalizing naive datetimes to UTC."""
+    if not value:
+        return datetime.now(tz=UTC)
+    dt = datetime.fromisoformat(value)
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=UTC)
+    return dt
+
+
+def _default_settings() -> dict[str, Any]:
+    """Return a fresh copy of default profile settings."""
+    return {
+        "output_device_id": None,
+        "output_device_name": None,
+        "output_hostapi": None,
+        "volume": 1.0,
+        "sounds_dir": str(Path.cwd() / "sounds"),
+        "hotkeys": {},
+        "hotkey_mode": "merged",
+        "cache_enabled": True,
+        "cache_size_mb": 100,
+        "preload_mode": None,
+    }
 
 
 @dataclass
@@ -19,8 +68,8 @@ class Profile:
     name: str
     display_name: str = ""
     description: str = ""
-    created_at: datetime = field(default_factory=datetime.now)
-    updated_at: datetime = field(default_factory=datetime.now)
+    created_at: datetime = field(default_factory=lambda: datetime.now(tz=UTC))
+    updated_at: datetime = field(default_factory=lambda: datetime.now(tz=UTC))
     settings: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -37,6 +86,56 @@ class Profile:
     def output_device_id(self, value: int | None) -> None:
         """Set output device ID."""
         self.settings["output_device_id"] = value
+
+    @property
+    def output_device_name(self) -> str | None:
+        """Get output device name."""
+        return self.settings.get("output_device_name")
+
+    @output_device_name.setter
+    def output_device_name(self, value: str | None) -> None:
+        """Set output device name."""
+        self.settings["output_device_name"] = value
+
+    @property
+    def output_hostapi(self) -> str | None:
+        """Get output device host API."""
+        return self.settings.get("output_hostapi")
+
+    @output_hostapi.setter
+    def output_hostapi(self, value: str | None) -> None:
+        """Set output device host API."""
+        self.settings["output_hostapi"] = value
+
+    @property
+    def cache_enabled(self) -> bool:
+        """Get whether audio caching is enabled."""
+        return self.settings.get("cache_enabled", True)
+
+    @cache_enabled.setter
+    def cache_enabled(self, value: bool) -> None:
+        """Set whether audio caching is enabled."""
+        self.settings["cache_enabled"] = value
+
+    @property
+    def cache_size_mb(self) -> int:
+        """Get audio cache size limit in MB."""
+        return self.settings.get("cache_size_mb", 100)
+
+    @cache_size_mb.setter
+    def cache_size_mb(self, value: int) -> None:
+        """Set audio cache size limit in MB."""
+        self.settings["cache_size_mb"] = value
+
+    @property
+    def preload_mode(self) -> str | None:
+        """Get audio preload mode."""
+        return self.settings.get("preload_mode")
+
+    @preload_mode.setter
+    def preload_mode(self, value: str | None) -> None:
+        """Set audio preload mode."""
+        self.settings["preload_mode"] = value
 
     @property
     def volume(self) -> float:
@@ -91,6 +190,19 @@ class Profile:
         """Set hotkey mode."""
         self.settings["hotkey_mode"] = value
 
+    def get_sounds_paths(self) -> list[Path]:
+        """Get configured sounds directories as Path objects.
+
+        Returns:
+            List of sounds directory paths, falling back to CWD/sounds.
+
+        """
+        if self.sounds_dirs:
+            return [Path(d) for d in self.sounds_dirs]
+        if self.sounds_dir:
+            return [Path(self.sounds_dir)]
+        return [Path.cwd() / "sounds"]
+
     def to_dict(self) -> dict[str, Any]:
         """Convert profile to dictionary for JSON serialization.
 
@@ -122,8 +234,8 @@ class Profile:
             name=data["name"],
             display_name=data.get("display_name", ""),
             description=data.get("description", ""),
-            created_at=datetime.fromisoformat(data.get("created_at", datetime.now(tz=UTC).isoformat())),
-            updated_at=datetime.fromisoformat(data.get("updated_at", datetime.now(tz=UTC).isoformat())),
+            created_at=_parse_iso_utc(data.get("created_at")),
+            updated_at=_parse_iso_utc(data.get("updated_at")),
             settings=data.get("settings", {}),
         )
 
@@ -143,12 +255,23 @@ class ProfileManager:
         self.base_dir = base_dir or (Path.home() / ".muc")
         self.profiles_dir = self.base_dir / "profiles"
         self.config_file = self.base_dir / "config.json"
+        self._lock = threading.RLock()
 
-        self._ensure_directories()
-        self._global_config = self._load_global_config()
+        with self._lock:
+            self._ensure_directories()
+            self._global_config = self._load_global_config()
 
-        # Migrate legacy config if needed
-        self._migrate_legacy_config()
+            # Migrate legacy config if needed
+            self._migrate_legacy_config()
+
+    def _validate_profile_name(self, name: str) -> str:
+        """Validate profile name and verify its file stays inside profiles_dir."""
+        validate_profile_name(name)
+        resolved_profiles_dir = self.profiles_dir.resolve()
+        candidate = (self.profiles_dir / f"{name}.json").resolve()
+        if candidate.parent != resolved_profiles_dir:
+            raise ValueError(f"Invalid profile name: {name!r}")
+        return name
 
     def _ensure_directories(self) -> None:
         """Ensure required directories exist."""
@@ -185,17 +308,21 @@ class ProfileManager:
         logger.info("Migrating legacy configuration to profile format")
 
         # Create default profile from old config
-        profile = Profile(
-            name="default",
-            display_name="Default",
-            description="Migrated from legacy configuration",
-            settings={
+        migrated_settings = _default_settings()
+        migrated_settings.update(
+            {
                 "output_device_id": old_config.get("output_device_id"),
                 "volume": old_config.get("volume", 1.0),
                 "sounds_dir": old_config.get("sounds_dir"),
                 "hotkeys": old_config.get("hotkeys", {}),
                 "hotkey_mode": old_config.get("hotkey_mode", "merged"),
-            },
+            }
+        )
+        profile = Profile(
+            name="default",
+            display_name="Default",
+            description="Migrated from legacy configuration",
+            settings=migrated_settings,
         )
 
         # Save profile
@@ -204,7 +331,7 @@ class ProfileManager:
         # Backup old config
         backup_path = self.config_file.with_suffix(".json.legacy_backup")
         try:
-            self.config_file.rename(backup_path)
+            self.config_file.replace(backup_path)
             logger.info(f"Legacy config backed up to {backup_path}")
         except OSError as e:
             logger.warning(f"Could not backup legacy config: {e}")
@@ -226,13 +353,7 @@ class ProfileManager:
             name="default",
             display_name="Default",
             description="Default configuration profile",
-            settings={
-                "output_device_id": None,
-                "volume": 1.0,
-                "sounds_dir": str(Path.cwd() / "sounds"),
-                "hotkeys": {},
-                "hotkey_mode": "merged",
-            },
+            settings=_default_settings(),
         )
         self.save_profile(default)
         logger.info("Created default profile")
@@ -265,31 +386,35 @@ class ProfileManager:
 
     def _save_global_config(self) -> None:
         """Save global configuration."""
-        self.base_dir.mkdir(parents=True, exist_ok=True)
-        with self.config_file.open("w", encoding="utf-8") as f:
-            json.dump(self._global_config, f, indent=2)
+        with self._lock:
+            self.base_dir.mkdir(parents=True, exist_ok=True)
+            atomic_write_json(self.config_file, self._global_config, indent=2)
 
     @property
     def active_profile_name(self) -> str:
         """Get the active profile name."""
-        return self._global_config.get("active_profile", "default")
+        with self._lock:
+            return self._global_config.get("active_profile", "default")
 
     @active_profile_name.setter
     def active_profile_name(self, name: str) -> None:
         """Set the active profile name."""
-        self._global_config["active_profile"] = name
-        self._save_global_config()
+        with self._lock:
+            self._global_config["active_profile"] = name
+            self._save_global_config()
 
     @property
     def default_profile_name(self) -> str:
         """Get the default profile name."""
-        return self._global_config.get("default_profile", "default")
+        with self._lock:
+            return self._global_config.get("default_profile", "default")
 
     @default_profile_name.setter
     def default_profile_name(self, name: str) -> None:
         """Set the default profile name."""
-        self._global_config["default_profile"] = name
-        self._save_global_config()
+        with self._lock:
+            self._global_config["default_profile"] = name
+            self._save_global_config()
 
     def list_profiles(self) -> list[str]:
         """List all profile names.
@@ -298,7 +423,8 @@ class ProfileManager:
             List of profile names
 
         """
-        return [f.stem for f in self.profiles_dir.glob("*.json")]
+        with self._lock:
+            return [f.stem for f in self.profiles_dir.glob("*.json")]
 
     def get_profile(self, name: str) -> Profile | None:
         """Load a profile by name.
@@ -309,18 +435,23 @@ class ProfileManager:
         Returns:
             Profile if found, None otherwise
 
-        """
-        profile_file = self.profiles_dir / f"{name}.json"
-        if not profile_file.exists():
-            return None
+        Raises:
+            ValueError: If profile name is invalid
 
-        try:
-            with profile_file.open(encoding="utf-8") as f:
-                data = json.load(f)
-            return Profile.from_dict(data)
-        except (json.JSONDecodeError, OSError):
-            logger.exception(f"Failed to load profile {name}")
-            return None
+        """
+        with self._lock:
+            self._validate_profile_name(name)
+            profile_file = self.profiles_dir / f"{name}.json"
+            if not profile_file.exists():
+                return None
+
+            try:
+                with profile_file.open(encoding="utf-8") as f:
+                    data = json.load(f)
+                return Profile.from_dict(data)
+            except (json.JSONDecodeError, OSError):
+                logger.exception(f"Failed to load profile {name}")
+                return None
 
     def get_active_profile(self) -> Profile:
         """Get the currently active profile.
@@ -329,15 +460,18 @@ class ProfileManager:
             Active Profile (falls back to default if not found)
 
         """
-        profile = self.get_profile(self.active_profile_name)
-        if profile is None:
-            # Fallback to default
-            profile = self.get_profile("default")
-        if profile is None:
-            # Create default if missing
-            self._create_default_profile()
-            profile = self.get_profile("default")
-        return profile  # type: ignore[return-value]
+        with self._lock:
+            profile = self.get_profile(self.active_profile_name)
+            if profile is None and self.default_profile_name != self.active_profile_name:
+                profile = self.get_profile(self.default_profile_name)
+            if profile is None:
+                # Fallback to default
+                profile = self.get_profile("default")
+            if profile is None:
+                # Create default if missing
+                self._create_default_profile()
+                profile = self.get_profile("default")
+            return profile  # type: ignore[return-value]
 
     def save_profile(self, profile: Profile) -> None:
         """Save a profile.
@@ -345,11 +479,15 @@ class ProfileManager:
         Args:
             profile: Profile to save
 
+        Raises:
+            ValueError: If profile name is invalid
+
         """
-        profile.updated_at = datetime.now(tz=UTC)
-        profile_file = self.profiles_dir / f"{profile.name}.json"
-        with profile_file.open("w", encoding="utf-8") as f:
-            json.dump(profile.to_dict(), f, indent=2)
+        with self._lock:
+            self._validate_profile_name(profile.name)
+            profile.updated_at = datetime.now(tz=UTC)
+            profile_file = self.profiles_dir / f"{profile.name}.json"
+            atomic_write_json(profile_file, profile.to_dict(), indent=2)
         logger.info(f"Saved profile: {profile.name}")
 
     def create_profile(
@@ -371,39 +509,36 @@ class ProfileManager:
             Created Profile
 
         Raises:
-            ValueError: If profile already exists or source profile not found
+            ValueError: If profile name is invalid, already exists, or source profile not found
 
         """
-        name = name.lower().replace(" ", "_")
+        with self._lock:
+            validate_profile_name(name)
+            name = name.lower().replace(" ", "_")
+            self._validate_profile_name(name)
 
-        if self.get_profile(name):
-            raise ValueError(f"Profile '{name}' already exists")
+            if self.get_profile(name):
+                raise ValueError(f"Profile '{name}' already exists")
 
-        if copy_from:
-            source = self.get_profile(copy_from)
-            if source is None:
-                raise ValueError(f"Source profile '{copy_from}' not found")
-            profile = Profile(
-                name=name,
-                display_name=display_name or name.replace("_", " ").title(),
-                description=description,
-                settings=source.settings.copy(),
-            )
-        else:
-            profile = Profile(
-                name=name,
-                display_name=display_name or name.replace("_", " ").title(),
-                description=description,
-                settings={
-                    "output_device_id": None,
-                    "volume": 1.0,
-                    "sounds_dir": str(Path.cwd() / "sounds"),
-                    "hotkeys": {},
-                    "hotkey_mode": "merged",
-                },
-            )
+            if copy_from:
+                source = self.get_profile(copy_from)
+                if source is None:
+                    raise ValueError(f"Source profile '{copy_from}' not found")
+                profile = Profile(
+                    name=name,
+                    display_name=display_name or name.replace("_", " ").title(),
+                    description=description,
+                    settings=copy.deepcopy(source.settings),
+                )
+            else:
+                profile = Profile(
+                    name=name,
+                    display_name=display_name or name.replace("_", " ").title(),
+                    description=description,
+                    settings=_default_settings(),
+                )
 
-        self.save_profile(profile)
+            self.save_profile(profile)
         logger.info(f"Created profile: {name}")
         return profile
 
@@ -417,21 +552,24 @@ class ProfileManager:
             True if deleted, False if not found
 
         Raises:
-            ValueError: If trying to delete the default profile
+            ValueError: If profile name is invalid or trying to delete the default profile
 
         """
-        if name == "default":
-            raise ValueError("Cannot delete the default profile")
+        with self._lock:
+            self._validate_profile_name(name)
+            if name in {"default", self.default_profile_name}:
+                raise ValueError("Cannot delete the default profile")
 
-        profile_file = self.profiles_dir / f"{name}.json"
-        if not profile_file.exists():
-            return False
+            profile_file = self.profiles_dir / f"{name}.json"
+            if not profile_file.exists():
+                return False
 
-        profile_file.unlink()
+            profile_file.unlink()
 
-        # If deleted profile was active, switch to default
-        if self.active_profile_name == name:
-            self.active_profile_name = "default"
+            # If deleted profile was active, switch to default
+            if self.active_profile_name == name:
+                self.active_profile_name = self.default_profile_name
+                self._save_global_config()
 
         logger.info(f"Deleted profile: {name}")
         return True
@@ -446,11 +584,12 @@ class ProfileManager:
             Profile if found and switched, None otherwise
 
         """
-        profile = self.get_profile(name)
-        if profile is None:
-            return None
+        with self._lock:
+            profile = self.get_profile(name)
+            if profile is None:
+                return None
 
-        self.active_profile_name = name
+            self.active_profile_name = name
         logger.info(f"Switched to profile: {name}")
         return profile
 
@@ -464,9 +603,10 @@ class ProfileManager:
             True if set, False if profile not found
 
         """
-        if self.get_profile(name) is None:
-            return False
+        with self._lock:
+            if self.get_profile(name) is None:
+                return False
 
-        self.default_profile_name = name
+            self.default_profile_name = name
         logger.info(f"Set default profile: {name}")
         return True

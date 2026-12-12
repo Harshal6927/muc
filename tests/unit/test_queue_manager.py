@@ -251,6 +251,81 @@ class TestPlaylistPersistence:
         assert manager.playlists == {}
 
 
+class TestQueuePersistence:
+    """Tests for cross-instance queue persistence and recovery."""
+
+    def test_queue_persists_across_operations(self, temp_playlists_file: Path) -> None:
+        """Test add, next, remove, shuffle, clear, and load_playlist persist across instances."""
+        manager = QueueManager(playlists_file=temp_playlists_file)
+
+        manager.add("airhorn", "rickroll", "explosion", "airhorn")
+        assert QueueManager(playlists_file=temp_playlists_file).peek() == [
+            "airhorn",
+            "rickroll",
+            "explosion",
+            "airhorn",
+        ]
+
+        assert manager.next() == "airhorn"
+        assert QueueManager(playlists_file=temp_playlists_file).peek() == [
+            "rickroll",
+            "explosion",
+            "airhorn",
+        ]
+
+        assert manager.remove("airhorn") == 1
+        assert QueueManager(playlists_file=temp_playlists_file).peek() == [
+            "rickroll",
+            "explosion",
+        ]
+
+        manager.save_playlist("combo")
+        manager.clear()
+        assert QueueManager(playlists_file=temp_playlists_file).is_empty() is True
+
+        assert manager.load_playlist("combo") is True
+        assert QueueManager(playlists_file=temp_playlists_file).peek() == [
+            "rickroll",
+            "explosion",
+        ]
+
+        manager.clear()
+        sounds = [f"sound{i}" for i in range(20)]
+        manager.add(*sounds)
+        manager.shuffle()
+        shuffled = manager.peek()
+        assert QueueManager(playlists_file=temp_playlists_file).peek() == shuffled
+
+    def test_explicit_queue_file_parameter(self, temp_playlists_file: Path) -> None:
+        """Test explicit queue_file overrides default queue.json location."""
+        custom_queue = temp_playlists_file.parent / "custom_queue.json"
+        manager1 = QueueManager(playlists_file=temp_playlists_file, queue_file=custom_queue)
+        manager1.add("airhorn", "clap")
+
+        assert custom_queue.exists()
+        manager2 = QueueManager(playlists_file=temp_playlists_file, queue_file=custom_queue)
+        assert manager2.peek() == ["airhorn", "clap"]
+
+    def test_load_corrupted_queue_file(self, temp_playlists_file: Path) -> None:
+        """Test loading corrupted queue.json recovers gracefully."""
+        queue_file = temp_playlists_file.parent / "queue.json"
+        queue_file.parent.mkdir(parents=True, exist_ok=True)
+        queue_file.write_text("invalid json {{{", encoding="utf-8")
+
+        manager = QueueManager(playlists_file=temp_playlists_file)
+        assert manager.is_empty() is True
+
+    @pytest.mark.parametrize("payload", ['{"not": "a list"}', '"just a string"', "123", "null"])
+    def test_load_non_list_queue_file(self, temp_playlists_file: Path, payload: str) -> None:
+        """Test loading non-list queue.json recovers gracefully with empty deque."""
+        queue_file = temp_playlists_file.parent / "queue.json"
+        queue_file.parent.mkdir(parents=True, exist_ok=True)
+        queue_file.write_text(payload, encoding="utf-8")
+
+        manager = QueueManager(playlists_file=temp_playlists_file)
+        assert manager.is_empty() is True
+
+
 class TestThreadSafety:
     """Tests for thread-safe operations."""
 

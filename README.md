@@ -12,7 +12,7 @@ Play audio files through your microphone in multiplayer games like CS, Battlefie
 - 📋 **Queue & playlists** - Build queues and save them as reusable playlists
 - 🎨 **Beautiful CLI** - Rich-click powered interface with colors and tables
 - 📊 **Progress bar** - Visual playback progress with time display
-- 🎛️ **Multiple formats** - Supports WAV, MP3, OGG, FLAC, M4A
+- 🎛️ **Multiple formats** - Supports WAV, MP3, OGG, FLAC
 - 🔍 **Auto-detection** - Finds VB-Cable and virtual audio devices automatically
 - 🔎 **Fuzzy search** - Find sounds quickly with typo-tolerant search
 - 📁 **Organized library** - Subdirectory support for sound organization
@@ -32,7 +32,7 @@ Play audio files through your microphone in multiplayer games like CS, Battlefie
 ## 📋 Prerequisites
 
 ### 1. Python Environment
-- **Python 3.13** or higher
+- **Python 3.11** or higher
 - **uv** or **pip** for package management
 
 ### 2. Virtual Audio Cable
@@ -66,7 +66,7 @@ Play audio files through your microphone in multiplayer games like CS, Battlefie
    ```
 
 2. **Add your audio files:**
-   - Place audio files (MP3, WAV, OGG, FLAC, M4A) in the `sounds/` directory
+   - Place audio files (WAV, MP3, OGG, FLAC) in the `sounds/` directory
    - Organize in subdirectories if desired
    - The app automatically scans and loads all audio files
 
@@ -124,11 +124,13 @@ muc play [name]    # Play a specific sound (prompts if no name)
 muc stop           # Stop currently playing sound
 muc auto           # Play all sounds randomly (use --sequential for alphabetical order)
 muc info <name>    # Show detailed info about a sound
+muc validate       # Validate audio files and check for name conflicts
 
 # Tags & organization
 muc tag airhorn meme loud    # Add tags to a sound
 muc untag airhorn loud       # Remove tags from a sound
 muc tags                     # List all tags with counts
+muc tags --cleanup           # Remove unused tags
 
 # Favorites
 muc favorite airhorn         # Toggle favorite status
@@ -147,10 +149,11 @@ muc unbind f1                # Remove hotkey binding
 muc unbind airhorn           # Remove all bindings for a sound
 muc hotkeys                  # Show all hotkey bindings
 muc hotkeys-reset            # Clear all custom hotkey bindings
-muc listen                   # Start hotkey listener (press ESC to stop)
+muc listen                   # Start hotkey listener (press Ctrl+Shift+Q or Ctrl+C to stop)
 
 # Queue management
 muc queue add airhorn explosion  # Add sounds to queue
+muc queue remove airhorn         # Remove a sound from queue
 muc queue show               # Show current queue
 muc queue play               # Play queue sequentially
 muc queue skip               # Skip to next sound
@@ -162,6 +165,7 @@ muc playlist save mylist     # Save current queue as playlist
 muc playlist load mylist     # Load playlist into queue
 muc playlist list            # List all saved playlists
 muc playlist show mylist     # Show playlist contents
+muc playlist rename mylist chill  # Rename a saved playlist
 muc playlist delete mylist   # Delete a playlist
 
 # Configuration profiles
@@ -173,8 +177,8 @@ muc profile delete <name>    # Delete a profile
 muc profile set-default <name>  # Set default profile
 
 # Config export/import
-muc config export <file>     # Export current profile to JSON
-muc config import <file>     # Import profile from JSON
+muc config export <file>       # Export current profile to JSON
+muc config import <file>       # Import profile(s) from JSON or ZIP archive
 muc config export <file> --all # Export all profiles to ZIP archive
 
 # Multiple sounds directories
@@ -189,7 +193,7 @@ muc download <url> --name myfile --start 0:15 --end 0:30  # With trim
 muc trim <sound> --start 0:00 --end 0:05   # Trim audio file
 muc normalize <sound>        # Normalize audio levels
 muc normalize --all          # Normalize all sounds
-muc normalize --analyze      # Just analyze levels
+muc normalize --all --analyze # Just analyze levels
 
 # Cache management (performance)
 muc cache stats              # Show cache statistics (hits, size, hit rate)
@@ -230,7 +234,7 @@ muc --help         # Show all commands
    muc listen
    ```
    - Press F1-F10 to play sounds
-   - Press ESC to stop
+   - Press Ctrl+Shift+Q or Ctrl+C to stop
 
 ### Hotkey Bindings
 
@@ -282,7 +286,6 @@ Features a visual status header showing device, volume, and sound count, plus:
 - **MP3** - Good quality, smaller files
 - **OGG** - Good quality, open format
 - **FLAC** - Lossless quality, large files
-- **M4A** - Apple format
 
 ### Directory Organization
 
@@ -400,13 +403,15 @@ Configuration is stored in `~/.muc/` with support for multiple profiles:
 
 ```
 ~/.muc/
-├── config.json          # Global config (active profile, default profile)
+├── config.json          # Global config (version, active profile, default profile)
 ├── profiles/
 │   ├── default.json     # Default profile
 │   ├── csgo.json        # Game-specific profile
 │   └── streaming.json   # Custom profile
 ├── metadata.json        # Sound tags, favorites, volumes, play counts
 ├── playlists.json       # Saved playlists
+├── queue.json           # Persistent playback queue
+├── scan_cache.json      # Cached audio file validation results
 └── logs/                # Application logs (muc.log)
 ```
 
@@ -420,6 +425,8 @@ Each profile contains:
   "description": "Settings for CS:GO matches",
   "settings": {
     "output_device_id": 6,
+    "output_device_name": "CABLE Input (VB-Audio Virtual Cable)",
+    "output_hostapi": "Windows WASAPI",
     "sounds_dir": "C:/path/to/sounds",
     "sounds_dirs": ["C:/sounds/main", "C:/sounds/memes"],
     "volume": 0.8,
@@ -427,7 +434,9 @@ Each profile contains:
       "<f1>": "airhorn",
       "<ctrl>+<shift>+a": "applause"
     },
-    "hotkey_mode": "merged"
+    "hotkey_mode": "merged",
+    "cache_enabled": true,
+    "cache_size_mb": 100
   }
 }
 ```
@@ -564,43 +573,47 @@ mkdir ~\.muc
 This project implements a clean software architecture:
 
 ```
-┌─────────────────────────────────────────────────────┐
-│                    CLI Layer                        │
-│            Rich-click commands (cli.py)             │
-└───────────────────────┬─────────────────────────────┘
-                        │
-        ┌───────────────┼───────────────┬─────────────┐
-        │               │               │             │
-┌───────▼───────┐ ┌─────▼─────┐ ┌───────▼───────┐ ┌───▼───────────┐
-│Profile Manager│ │  Metadata │ │ Queue Manager │ │Config Transfer│
-│  (profiles)   │ │(tags,favs)│ │ (playlists)   │ │(export/import)│
-└───────┬───────┘ └─────┬─────┘ └───────┬───────┘ └───────────────┘
-        │               │               │
-        └───────────────┼───────────────┘
-                        │
-┌───────────────────────▼─────────────────────────────┐
-│                   Soundboard                        │
-│     (sound library, hotkey manager, playback)       │
-│              + SoundsDirectoryManager               │
-└───────────────────────┬─────────────────────────────┘
-                        │
-┌───────────────────────▼─────────────────────────────┐
-│                  Audio Manager                      │
-│           (devices, volume, playback)               │
-└───────────────────────┬─────────────────────────────┘
-                        │
-┌───────────────────────▼─────────────────────────────┐
-│              Virtual Audio Device                   │
-│              (VB-Cable, etc.)                       │
-└─────────────────────────────────────────────────────┘
+┌───────────────────────────────────────────────────────────┐
+│                         CLI Layer                         │
+│        src/muc/cli.py + src/muc/commands/*.py             │
+│  (playback, library, hotkeys, queue, profiles, tools,     │
+│   cache)                                                  │
+└─────────────────────────────┬─────────────────────────────┘
+                              │
+┌─────────────────────────────▼─────────────────────────────┐
+│                   AppContext (context.py)                 │
+│           Lazy initialization + MUCError handling         │
+└──────┬──────────────┬───────────────┬──────────────┬──────┘
+       │              │               │              │
+┌──────▼──────┐ ┌─────▼─────┐ ┌───────▼───────┐ ┌────▼──────────┐
+│ProfileMgr   │ │ Metadata  │ │ QueueManager  │ │ConfigTransfer │
+│(profiles)   │ │(tags,favs)│ │(queue,lists)  │ │(export/import)│
+└──────┬──────┘ └─────┬─────┘ └───────┬───────┘ └───────────────┘
+       │              │               │
+       └──────────────┴───────┬───────┘
+                              │ (atomic JSON via persistence.py)
+┌─────────────────────────────▼─────────────────────────────┐
+│                  Soundboard (soundboard.py)               │
+│   (HotkeyManager + SoundsDirectoryManager + ScanCache)    │
+└─────────────────────────────┬─────────────────────────────┘
+                              │
+┌─────────────────────────────▼─────────────────────────────┐
+│                AudioManager (audio_manager.py)            │
+│          (devices, volume, LRUAudioCache, playback)       │
+└─────────────────────────────┬─────────────────────────────┘
+                              │
+┌─────────────────────────────▼─────────────────────────────┐
+│                   Virtual Audio Device                    │
+│                   (VB-Cable, etc.)                        │
+└───────────────────────────────────────────────────────────┘
 ```
 
 **Flow**:
-1. User runs command → CLI parses → Profile loads settings
-2. Soundboard scans sounds → Loads metadata (tags, volumes)
-3. HotkeyManager sets up bindings (default + custom)
+1. User runs command → `cli.py` dispatches to `commands/*.py` → `AppContext` lazily initializes only required managers
+2. `Soundboard` scans sounds (using `ScanCache` in `scan_cache.py`) → Loads metadata (tags, volumes)
+3. `HotkeyManager` sets up bindings (default + custom)
 4. User presses hotkey → Handler triggered → Metadata volume applied
-5. Audio Manager loads file (cached via LRU) → Outputs to virtual device
+5. `AudioManager` loads file (cached via `LRUAudioCache`) → Outputs to virtual device
 6. Game reads from virtual device → Teammates hear sound
 
 ## 📁 Project Structure
@@ -608,30 +621,44 @@ This project implements a clean software architecture:
 ```
 muc/
 ├── src/
-│   ├── cli.py               # Rich-click CLI commands
-│   ├── profile_manager.py   # Configuration profiles
-│   ├── config_transfer.py   # Export/import configurations
-│   ├── sounds_directories.py # Multiple sounds directories
-│   ├── audio_manager.py     # Audio device & playback
-│   ├── cache.py             # LRU audio cache
-│   ├── soundboard.py        # Sound library & hotkeys
-│   ├── metadata.py          # Tags, favorites, per-sound volume
-│   ├── hotkey_manager.py    # Custom hotkey bindings
-│   ├── queue_manager.py     # Queue & playlist management
-│   ├── audio_tools.py       # Audio trimming & normalization
-│   ├── downloader.py        # YouTube download support
-│   ├── search.py            # Fuzzy search
-│   ├── interactive_menu.py  # Interactive TUI menu
-│   ├── status_display.py    # Live status display
-│   ├── validators.py        # Input validation
-│   ├── exceptions.py        # Custom exceptions
-│   └── logging_config.py    # Logging setup
-├── sounds/                  # Audio files directory
-│   └── README.md            # Sound library guide
-├── tests/                   # Unit & integration tests
-├── pyproject.toml           # Project metadata & dependencies
-├── README.md                # This file
-└── Makefile                 # Development commands
+│   └── muc/
+│       ├── __init__.py           # Package version metadata
+│       ├── cli.py                # Thin rich-click CLI entrypoint
+│       ├── context.py            # Lazy AppContext & error handling
+│       ├── commands/             # Modular CLI command groups
+│       │   ├── __init__.py
+│       │   ├── playback.py       # setup, devices, play, stop, volume, auto, listen, interactive
+│       │   ├── library.py        # sounds, search, info, tag(s), favorite(s), sound-volume, validate
+│       │   ├── hotkeys.py        # hotkeys, bind, unbind, hotkeys-reset
+│       │   ├── queue.py          # queue & playlist commands
+│       │   ├── profiles.py       # profile, config, and dirs commands
+│       │   ├── tools.py          # download, trim, normalize
+│       │   └── cache.py          # cache management commands
+│       ├── profile_manager.py    # Configuration profiles
+│       ├── config_transfer.py    # Export/import configurations
+│       ├── persistence.py        # Atomic JSON persistence helpers
+│       ├── sounds_directories.py # Multiple sounds directories
+│       ├── audio_manager.py      # Audio device & playback
+│       ├── cache.py              # LRU audio cache
+│       ├── scan_cache.py         # Persistent audio validation cache
+│       ├── soundboard.py         # Sound library & hotkeys
+│       ├── metadata.py           # Tags, favorites, per-sound volume
+│       ├── hotkey_manager.py     # Custom hotkey bindings
+│       ├── queue_manager.py      # Queue & playlist management
+│       ├── audio_tools.py        # Audio trimming & normalization
+│       ├── downloader.py         # YouTube download support
+│       ├── search.py             # Fuzzy search
+│       ├── interactive_menu.py   # Interactive TUI menu
+│       ├── status_display.py     # Live status display
+│       ├── validators.py         # Input validation
+│       ├── exceptions.py         # Custom exceptions
+│       └── logging_config.py     # Logging setup
+├── sounds/                       # Audio files directory
+│   └── README.md                 # Sound library guide
+├── tests/                        # Unit, integration & benchmark tests
+├── pyproject.toml                # Project metadata & dependencies
+├── README.md                     # This file
+└── Makefile                      # Development commands
 ```
 
 ## 🤝 Contributing

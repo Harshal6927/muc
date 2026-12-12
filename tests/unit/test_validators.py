@@ -1,8 +1,6 @@
 # Copyright (c) 2025. All rights reserved.
 """Unit tests for validators module."""
 
-import json
-import tempfile
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -12,8 +10,6 @@ from muc.exceptions import (
     AudioFileCorruptedError,
     AudioFileNotFoundError,
     AudioFileUnsupportedError,
-    ConfigCorruptedError,
-    ConfigInvalidFieldError,
     DeviceNoOutputError,
     DeviceNotFoundError,
 )
@@ -23,8 +19,6 @@ from muc.validators import (
     DeviceInfo,
     validate_audio_file,
     validate_audio_file_safe,
-    validate_config_data,
-    validate_config_file,
     validate_device,
     validate_device_safe,
 )
@@ -215,6 +209,39 @@ class TestValidateDevice:
         assert result.name == "Speakers"
         assert result.output_channels == 2
         assert result.is_valid_output is True
+        assert result.hostapi is None
+
+    def test_valid_device_with_hostapi(self) -> None:
+        """Should populate hostapi when device dict and query_hostapis provide it."""
+        mock_devices = [
+            {"name": "Speakers", "max_input_channels": 0, "max_output_channels": 2, "hostapi": 1},
+        ]
+        mock_hostapis = [
+            {"name": "MME"},
+            {"name": "Windows WASAPI"},
+        ]
+
+        with (
+            patch("muc.validators.sd.query_devices", return_value=mock_devices),
+            patch("muc.validators.sd.query_hostapis", return_value=mock_hostapis),
+        ):
+            result = validate_device(0)
+
+        assert result.hostapi == "Windows WASAPI"
+
+    def test_valid_device_hostapi_error_graceful(self) -> None:
+        """Should fall back to hostapi=None when query_hostapis raises."""
+        mock_devices = [
+            {"name": "Speakers", "max_input_channels": 0, "max_output_channels": 2, "hostapi": 0},
+        ]
+
+        with (
+            patch("muc.validators.sd.query_devices", return_value=mock_devices),
+            patch("muc.validators.sd.query_hostapis", side_effect=RuntimeError("PortAudio failure")),
+        ):
+            result = validate_device(0)
+
+        assert result.hostapi is None
 
 
 class TestValidateDeviceSafe:
@@ -242,126 +269,3 @@ class TestValidateDeviceSafe:
 
         assert result is not None
         assert result.name == "Headphones"
-
-
-class TestValidateConfigData:
-    """Tests for validate_config_data function."""
-
-    def test_valid_config(self) -> None:
-        """Should return validated config for valid data."""
-        data = {
-            "output_device_id": 5,
-            "volume": 0.75,
-            "sounds_dir": "/path/to/sounds",
-        }
-
-        result = validate_config_data(data)
-
-        assert result["output_device_id"] == 5
-        assert result["volume"] == 0.75
-        assert result["sounds_dir"] == "/path/to/sounds"
-
-    def test_clamps_volume_above_1(self) -> None:
-        """Should clamp volume above 1.0."""
-        data = {"volume": 1.5}
-
-        result = validate_config_data(data)
-
-        assert result["volume"] == 1.0
-
-    def test_clamps_volume_below_0(self) -> None:
-        """Should clamp volume below 0.0."""
-        data = {"volume": -0.5}
-
-        result = validate_config_data(data)
-
-        assert result["volume"] == 0.0
-
-    def test_rejects_invalid_device_id(self) -> None:
-        """Should reject non-integer device ID."""
-        data = {"output_device_id": "five"}
-
-        with pytest.raises(ConfigInvalidFieldError) as exc_info:
-            validate_config_data(data)
-
-        assert "output_device_id" in str(exc_info.value.details)
-
-    def test_rejects_negative_device_id(self) -> None:
-        """Should reject negative device ID."""
-        data = {"output_device_id": -5}
-
-        with pytest.raises(ConfigInvalidFieldError):
-            validate_config_data(data)
-
-    def test_rejects_invalid_volume_type(self) -> None:
-        """Should reject non-numeric volume."""
-        data = {"volume": "loud"}
-
-        with pytest.raises(ConfigInvalidFieldError):
-            validate_config_data(data)
-
-    def test_rejects_invalid_sounds_dir_type(self) -> None:
-        """Should reject non-string sounds_dir."""
-        data = {"sounds_dir": 12345}
-
-        with pytest.raises(ConfigInvalidFieldError):
-            validate_config_data(data)
-
-    def test_allows_none_device_id(self) -> None:
-        """Should allow None for device ID."""
-        data = {"output_device_id": None}
-
-        result = validate_config_data(data)
-
-        assert "output_device_id" not in result  # None values not included
-
-    def test_default_volume(self) -> None:
-        """Should use default volume when not specified."""
-        data = {}
-
-        result = validate_config_data(data)
-
-        assert result["volume"] == 1.0
-
-
-class TestValidateConfigFile:
-    """Tests for validate_config_file function."""
-
-    def test_missing_file_returns_empty(self) -> None:
-        """Should return empty dict for missing file."""
-        with tempfile.TemporaryDirectory() as tmpdir:
-            missing_file = Path(tmpdir) / "missing.json"
-
-            result = validate_config_file(missing_file)
-
-            assert result == {}
-
-    def test_corrupted_json(self) -> None:
-        """Should raise ConfigCorruptedError for invalid JSON."""
-        with tempfile.TemporaryDirectory() as tmpdir:
-            config_file = Path(tmpdir) / "config.json"
-            config_file.write_text("{ invalid json }", encoding="utf-8")
-
-            with pytest.raises(ConfigCorruptedError):
-                validate_config_file(config_file)
-
-    def test_valid_file(self) -> None:
-        """Should return validated data for valid file."""
-        with tempfile.TemporaryDirectory() as tmpdir:
-            config_file = Path(tmpdir) / "config.json"
-            data = {"output_device_id": 3, "volume": 0.5}
-            config_file.write_text(json.dumps(data), encoding="utf-8")
-
-            result = validate_config_file(config_file)
-
-            assert result["output_device_id"] == 3
-            assert result["volume"] == 0.5
-
-    def test_empty_file_is_corrupted(self) -> None:
-        """Should treat empty file as corrupted."""
-        with tempfile.TemporaryDirectory() as tmpdir:
-            config_file = Path(tmpdir) / "config.json"
-            config_file.write_text("", encoding="utf-8")
-
-            with pytest.raises(ConfigCorruptedError):
-                validate_config_file(config_file)

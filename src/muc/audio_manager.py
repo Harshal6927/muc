@@ -81,6 +81,113 @@ class AudioManager:
         """
         return sd.query_devices()
 
+    @staticmethod
+    def _get_hostapis_safe() -> list[Any]:
+        """Query available host APIs without raising on mocked or unsupported backends.
+
+        Returns:
+            List of host API info dictionaries, or empty list on failure.
+
+        """
+        try:
+            hostapis: Any = sd.query_hostapis()
+            return list(hostapis)
+        except Exception:  # noqa: BLE001
+            return []
+
+    @staticmethod
+    def _extract_hostapi_name(device: Any, hostapis: list[Any]) -> str | None:
+        """Extract host API name from a device mapping using a pre-queried host API list."""
+        hostapi_idx = device.get("hostapi") if hasattr(device, "get") else None
+        if isinstance(hostapi_idx, int) and not isinstance(hostapi_idx, bool) and 0 <= hostapi_idx < len(hostapis):
+            entry = hostapis[hostapi_idx]
+            raw_name = entry.get("name") if hasattr(entry, "get") else entry["name"]
+            return str(raw_name) if raw_name is not None else None
+        return None
+
+    def get_device_identity(self, device_id: int) -> tuple[str | None, str | None]:
+        """Get the device name and host API name for an audio device.
+
+        Args:
+            device_id: Audio device index.
+
+        Returns:
+            Tuple of (device_name, hostapi_name), with None for unavailable fields.
+
+        """
+        name = self._device_info.name if self._device_info is not None and self._device_info.id == device_id else None
+        try:
+            device: Any = sd.query_devices(device_id)
+            raw_name = device.get("name") if hasattr(device, "get") else device["name"]
+            if raw_name is not None:
+                name = str(raw_name)
+            hostapi_idx = device.get("hostapi") if hasattr(device, "get") else None
+        except Exception:  # noqa: BLE001
+            logger.debug(f"Could not query device identity for device {device_id}")
+            return name, None
+
+        if not isinstance(hostapi_idx, int) or isinstance(hostapi_idx, bool):
+            return name, None
+
+        hostapis = self._get_hostapis_safe()
+        if 0 <= hostapi_idx < len(hostapis):
+            entry = hostapis[hostapi_idx]
+            raw_hostapi = entry.get("name") if hasattr(entry, "get") else entry["name"]
+            return name, str(raw_hostapi) if raw_hostapi is not None else None
+        return name, None
+
+    def resolve_output_device(
+        self,
+        device_id: int | None,
+        device_name: str | None = None,
+        hostapi: str | None = None,
+    ) -> int | None:
+        """Resolve an output device ID, matching by name and host API if indices shifted.
+
+        Args:
+            device_id: Stored output device ID.
+            device_name: Stored output device name.
+            hostapi: Stored host API name.
+
+        Returns:
+            Resolved output device ID, or None if no matching device was found.
+
+        """
+        if device_id is None and device_name is None:
+            return None
+
+        try:
+            devices: Any = list(sd.query_devices())
+        except Exception:  # noqa: BLE001
+            logger.debug("Could not query audio devices while resolving output device")
+            return device_id if device_name is None else None
+
+        hostapis = self._get_hostapis_safe() if hostapi is not None else []
+
+        if device_id is not None and 0 <= device_id < len(devices):
+            dev = devices[device_id]
+            if int(dev["max_output_channels"]) > 0:
+                name_matches = device_name is None or str(dev["name"]) == device_name
+                dev_hostapi = self._extract_hostapi_name(dev, hostapis) if hostapi is not None else None
+                hostapi_matches = hostapi is None or dev_hostapi is None or dev_hostapi == hostapi
+                if name_matches and hostapi_matches:
+                    return device_id
+
+        if device_name is not None:
+            name_fallback_idx: int | None = None
+            for idx, dev in enumerate(devices):
+                if int(dev["max_output_channels"]) <= 0 or str(dev["name"]) != device_name:
+                    continue
+                if hostapi is not None:
+                    dev_hostapi = self._extract_hostapi_name(dev, hostapis)
+                    if dev_hostapi is not None and dev_hostapi == hostapi:
+                        return idx
+                if name_fallback_idx is None:
+                    name_fallback_idx = idx
+            return name_fallback_idx
+
+        return device_id
+
     def find_virtual_cable(self) -> int | None:
         """Find VB-Cable or similar virtual audio device.
 
@@ -329,6 +436,7 @@ class AudioManager:
         blocking: bool = False,
         sound_volume: float = 1.0,
         show_progress: bool = True,
+        max_duration: float | None = None,
     ) -> bool:
         """Play an audio file through the selected output device.
 
@@ -337,6 +445,7 @@ class AudioManager:
             blocking: If True, wait for playback to finish
             sound_volume: Per-sound volume multiplier (0.0 to 2.0), combined with global volume
             show_progress: If True and blocking, show a progress bar
+            max_duration: Optional maximum playback duration in seconds
 
         Returns:
             True if playback started successfully, False otherwise.
@@ -374,6 +483,10 @@ class AudioManager:
         if result is None:
             return False
         data, samplerate = result
+        if max_duration is not None and max_duration > 0:
+            max_samples = int(samplerate * max_duration)
+            if max_samples > 0:
+                data = data[:max_samples]
 
         try:
             logger.debug(f"Starting playback to device {self.output_device_id}")

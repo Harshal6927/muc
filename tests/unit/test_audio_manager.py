@@ -87,6 +87,105 @@ class TestAudioManagerDevices:
         assert manager._cache.max_size_bytes == 0
 
 
+class TestAudioManagerDeviceIdentityAndResolution:
+    """Tests for get_device_identity and resolve_output_device."""
+
+    def test_get_device_identity_with_hostapi(self, console: Console) -> None:
+        """Should return device name and host API name when available."""
+        devices = [
+            {"name": "Headphones (USB Audio)", "max_input_channels": 0, "max_output_channels": 2, "hostapi": 1},
+        ]
+        hostapis = [{"name": "MME"}, {"name": "Windows WASAPI"}]
+
+        with patch("muc.audio_manager.sd") as mock_sd:
+            mock_sd.query_devices.side_effect = lambda idx=None: devices if idx is None else devices[idx]
+            mock_sd.query_hostapis.return_value = hostapis
+
+            manager = AudioManager(console)
+            assert manager.get_device_identity(0) == ("Headphones (USB Audio)", "Windows WASAPI")
+
+    def test_get_device_identity_without_hostapi(self, console: Console, mock_sounddevice: MagicMock) -> None:
+        """Should return (name, None) when device dict lacks hostapi."""
+        with patch("muc.audio_manager.sd", mock_sounddevice):
+            manager = AudioManager(console)
+            assert manager.get_device_identity(4) == ("Headphones (USB Audio)", None)
+
+    def test_get_device_identity_falls_back_to_cached_device_info(self, console: Console) -> None:
+        """Should fall back to cached _device_info name if querying device fails."""
+        with patch("muc.audio_manager.sd") as mock_sd:
+            mock_sd.query_devices.side_effect = sd.PortAudioError("Unavailable")
+            manager = AudioManager(console)
+            manager._device_info = DeviceInfo(
+                id=2,
+                name="CABLE Input",
+                input_channels=0,
+                output_channels=8,
+                is_valid_output=True,
+            )
+
+            assert manager.get_device_identity(2) == ("CABLE Input", None)
+
+    def test_resolve_output_device_returns_none_when_unset(self, console: Console) -> None:
+        """Should return None without querying devices when both ID and name are None."""
+        with patch("muc.audio_manager.sd") as mock_sd:
+            manager = AudioManager(console)
+            assert manager.resolve_output_device(None, None) is None
+            mock_sd.query_devices.assert_not_called()
+
+    def test_resolve_output_device_shifted_usb_index_by_name_and_hostapi(self, console: Console) -> None:
+        """Should find moved USB device by exact (name, hostapi) when stored index now points elsewhere."""
+        devices = [
+            {"name": "Speakers (Realtek)", "max_input_channels": 0, "max_output_channels": 2, "hostapi": 0},
+            {"name": "New Webcam Audio", "max_input_channels": 0, "max_output_channels": 2, "hostapi": 0},
+            {"name": "Headphones (USB Audio)", "max_input_channels": 0, "max_output_channels": 2, "hostapi": 0},
+            {"name": "Headphones (USB Audio)", "max_input_channels": 0, "max_output_channels": 2, "hostapi": 1},
+        ]
+        hostapis = [{"name": "MME"}, {"name": "Windows WASAPI"}]
+
+        with patch("muc.audio_manager.sd") as mock_sd:
+            mock_sd.query_devices.return_value = devices
+            mock_sd.query_hostapis.return_value = hostapis
+
+            manager = AudioManager(console)
+            # Stored ID 1 now belongs to "New Webcam Audio"; USB device shifted to 2 (MME) and 3 (WASAPI)
+            resolved = manager.resolve_output_device(1, "Headphones (USB Audio)", "Windows WASAPI")
+            assert resolved == 3
+            mock_sd.query_devices.assert_called_once_with()
+
+    def test_resolve_output_device_falls_back_to_name_when_hostapi_missing(
+        self,
+        console: Console,
+        mock_sounddevice: MagicMock,
+    ) -> None:
+        """Should fall back to exact name match when hostapi info is unavailable."""
+        with patch("muc.audio_manager.sd", mock_sounddevice):
+            manager = AudioManager(console)
+            # Stored index 0 is Speakers, but stored name is Headphones (at index 4)
+            resolved = manager.resolve_output_device(0, "Headphones (USB Audio)", "Windows WASAPI")
+            assert resolved == 4
+
+    def test_resolve_output_device_returns_none_when_named_device_unplugged(
+        self,
+        console: Console,
+        mock_sounddevice: MagicMock,
+    ) -> None:
+        """Should return None rather than a wrong device when named device is not present."""
+        with patch("muc.audio_manager.sd", mock_sounddevice):
+            manager = AudioManager(console)
+            assert manager.resolve_output_device(0, "Missing USB Device") is None
+
+    def test_resolve_output_device_legacy_without_name_returns_id(
+        self,
+        console: Console,
+        mock_sounddevice: MagicMock,
+    ) -> None:
+        """Should return stored device_id when no device_name was stored."""
+        with patch("muc.audio_manager.sd", mock_sounddevice):
+            manager = AudioManager(console)
+            assert manager.resolve_output_device(0) == 0
+            assert manager.resolve_output_device(99) == 99
+
+
 class TestAudioManagerSetOutputDevice:
     """Tests for set_output_device method."""
 

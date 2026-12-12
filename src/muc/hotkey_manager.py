@@ -58,6 +58,25 @@ class HotkeyManager:
         "numpad9": "<num_9>",
     }
 
+    # Canonical special key names (without angle brackets) recognized by pynput
+    SPECIAL_KEYS: ClassVar[set[str]] = {
+        *(v.strip("<>") for v in KEY_ALIASES.values()),
+        "pause",
+        "caps_lock",
+        "num_lock",
+        "scroll_lock",
+        "print_screen",
+        "menu",
+        *(f"f{i}" for i in range(13, 25)),
+        "media_play_pause",
+        "media_stop",
+        "media_volume_mute",
+        "media_volume_down",
+        "media_volume_up",
+        "media_previous",
+        "media_next",
+    }
+
     def __init__(self, profile_manager: "ProfileManager | None" = None) -> None:
         """Initialize HotkeyManager.
 
@@ -87,6 +106,22 @@ class HotkeyManager:
             self.profile_manager.save_profile(profile)
         logger.debug("Saved hotkey bindings to profile")
 
+    def _normalize_named_key(self, token: str) -> str | None:
+        """Normalize a modifier, alias, or canonical special key name.
+
+        Args:
+            token: Lowercase key or modifier name without angle brackets
+
+        Returns:
+            Normalized '<token>' string, or None if unrecognized
+
+        """
+        if token in self.MODIFIERS or token in self.SPECIAL_KEYS:
+            return f"<{token}>"
+        if token in self.KEY_ALIASES:
+            return self.KEY_ALIASES[token]
+        return None
+
     def normalize_hotkey(self, hotkey: str) -> str | None:
         """Normalize hotkey string to pynput format.
 
@@ -103,37 +138,36 @@ class HotkeyManager:
 
         """
         hotkey = hotkey.lower().strip()
+        if not hotkey:
+            return None
 
-        # Check alias
+        # Check single-key alias
         if hotkey in self.KEY_ALIASES:
             return self.KEY_ALIASES[hotkey]
 
-        # Already in correct format (single key with angle brackets)
-        if hotkey.startswith("<") and hotkey.endswith(">") and "+" not in hotkey:
-            return hotkey
-
-        # Parse modifier+key format
-        # Handle both "ctrl+a" and "<ctrl>+a" formats
-        parts = []
+        # Parse parts (supports single keys and modifier+key combos like "ctrl+a" or "<ctrl>+a")
+        normalized_parts: list[str] = []
         for raw_part in hotkey.split("+"):
-            cleaned = raw_part.strip().strip("<>")
-            if cleaned:
-                parts.append(cleaned)
+            part = raw_part.strip()
+            if not part:
+                return None
 
-        if not parts:
-            return None
-
-        normalized_parts = []
-        for part in parts:
-            if part in self.MODIFIERS:
-                normalized_parts.append(f"<{part}>")
-            elif part in self.KEY_ALIASES:
-                normalized_parts.append(self.KEY_ALIASES[part])
-            elif len(part) == 1 or part.isdigit():  # Single char or numeric string
-                normalized_parts.append(part)
+            if part.startswith("<") or part.endswith(">"):
+                if len(part) == 1:
+                    normalized_parts.append(part)
+                    continue
+                if not (part.startswith("<") and part.endswith(">")):
+                    return None
+                token = part[1:-1]
+                normalized = self._normalize_named_key(token) if token else None
             else:
-                # Assume it's a special key
-                normalized_parts.append(f"<{part}>")
+                normalized = self._normalize_named_key(part)
+                if normalized is None and len(part) == 1 and not part.isspace() and part.isprintable():
+                    normalized = part
+
+            if normalized is None:
+                return None
+            normalized_parts.append(normalized)
 
         return "+".join(normalized_parts)
 

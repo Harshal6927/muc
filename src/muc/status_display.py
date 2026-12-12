@@ -2,6 +2,7 @@
 """Status bar display for listen mode."""
 
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from threading import Event, Thread
 
@@ -26,6 +27,9 @@ class StatusDisplay:
         volume: float,
         sound_count: int,
         hotkey_count: int,
+        *,
+        is_playing_fn: Callable[[], bool] | None = None,
+        quit_hint: str = "Ctrl+Shift+Q or Ctrl+C",
     ) -> None:
         """Initialize StatusDisplay.
 
@@ -35,6 +39,8 @@ class StatusDisplay:
             volume: Current volume level (0.0 to 1.0)
             sound_count: Number of loaded sounds
             hotkey_count: Number of configured hotkeys
+            is_playing_fn: Optional callback returning whether audio is currently playing
+            quit_hint: Hint text describing the key combination to stop listening
 
         """
         self.console = console
@@ -42,10 +48,13 @@ class StatusDisplay:
         self.volume = volume
         self.sound_count = sound_count
         self.hotkey_count = hotkey_count
+        self._is_playing_fn = is_playing_fn
+        self.quit_hint = quit_hint
 
         self.start_time = datetime.now(tz=UTC)
         self.last_played: str | None = None
         self.last_played_key: str | None = None
+        self.current_sound: str | None = None
         self.is_playing = False
         self._stop_event = Event()
         self._live: Live | None = None
@@ -76,6 +85,12 @@ class StatusDisplay:
             Rich Panel with status information
 
         """
+        if self._is_playing_fn is not None:
+            currently_playing = self._is_playing_fn()
+            if not currently_playing and self.is_playing:
+                self.is_playing = False
+                self.current_sound = None
+
         # Volume bar
         vol_pct = int(self.volume * 100)
         vol_bars = int(self.volume * 10)
@@ -128,8 +143,8 @@ class StatusDisplay:
         footer.append(f"Hotkeys: {self.hotkey_count} mapped", style="dim")
         footer.append("  │  ", style="dim")
         footer.append("Press ", style="dim")
-        footer.append("ESC", style="bold yellow")
-        footer.append(" to exit", style="dim")
+        footer.append(self.quit_hint, style="bold yellow")
+        footer.append(" to stop listening", style="dim")
 
         # Combine into panel
         content = Table.grid()
@@ -153,12 +168,14 @@ class StatusDisplay:
         """
         self.last_played = sound_name
         self.last_played_key = hotkey
+        self.current_sound = sound_name
         self.is_playing = True
         logger.debug(f"Status updated: playing '{sound_name}'")
 
     def update_stopped(self) -> None:
         """Mark playback as stopped."""
         self.is_playing = False
+        self.current_sound = None
 
     def update_volume(self, volume: float) -> None:
         """Update the volume display.

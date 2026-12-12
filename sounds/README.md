@@ -1,6 +1,6 @@
 # Sounds Directory
 
-Place your audio files here (WAV, MP3, OGG, FLAC, M4A).
+Place your audio files here (WAV, MP3, OGG, FLAC).
 
 The soundboard will automatically detect and load all audio files from this directory.
 

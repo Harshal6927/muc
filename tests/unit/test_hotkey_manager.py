@@ -75,10 +75,24 @@ class TestHotkeyNormalization:
         assert hotkey_manager.normalize_hotkey("enter") == "<enter>"
         assert hotkey_manager.normalize_hotkey("esc") == "<esc>"
 
-    def test_normalize_invalid_returns_special_format(self, hotkey_manager: HotkeyManager) -> None:
-        """Test normalizing unknown keys wraps in angle brackets."""
-        result = hotkey_manager.normalize_hotkey("unknownkey")
-        assert result == "<unknownkey>"
+    def test_normalize_invalid_returns_none(self, hotkey_manager: HotkeyManager) -> None:
+        """Test normalizing unknown or malformed hotkeys returns None."""
+        assert hotkey_manager.normalize_hotkey("unknownkey") is None
+        assert hotkey_manager.normalize_hotkey("<nonsense>") is None
+        assert hotkey_manager.normalize_hotkey("<>") is None
+        assert hotkey_manager.normalize_hotkey("<foo bar>") is None
+        assert hotkey_manager.normalize_hotkey("ctrl+nonsense") is None
+        assert hotkey_manager.normalize_hotkey("ctrl+123") is None
+        assert hotkey_manager.normalize_hotkey("ctrl+") is None
+        assert hotkey_manager.normalize_hotkey("ctrl++a") is None
+        assert hotkey_manager.normalize_hotkey("+a") is None
+
+    def test_normalize_canonical_special_keys(self, hotkey_manager: HotkeyManager) -> None:
+        """Test normalizing canonical special key names with or without angle brackets."""
+        assert hotkey_manager.normalize_hotkey("<page_up>") == "<page_up>"
+        assert hotkey_manager.normalize_hotkey("ctrl+pause") == "<ctrl>+<pause>"
+        assert hotkey_manager.normalize_hotkey("<ctrl>+<caps_lock>") == "<ctrl>+<caps_lock>"
+        assert hotkey_manager.normalize_hotkey("print_screen") == "<print_screen>"
 
     def test_normalize_empty_returns_none(self, hotkey_manager: HotkeyManager) -> None:
         """Test empty hotkey returns None."""

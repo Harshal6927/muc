@@ -104,6 +104,88 @@ class TestStatusDisplay:
         # Panel should be built without errors
         assert panel is not None
 
+    def test_build_display_is_playing_fn_true_keeps_playing_state(self) -> None:
+        """Test _build_display keeps playing state while is_playing_fn returns True."""
+        rec_console = Console(force_terminal=False, width=120, record=True)
+        status = StatusDisplay(
+            console=rec_console,
+            device_name="Test Device",
+            volume=0.75,
+            sound_count=10,
+            hotkey_count=5,
+            is_playing_fn=lambda: True,
+        )
+        status.update_playing("airhorn", "<f1>")
+
+        panel = status._build_display()
+        rec_console.print(panel)
+        output = rec_console.export_text()
+
+        assert status.is_playing is True
+        assert status.current_sound == "airhorn"
+        assert "Playing:" in output
+        assert "airhorn" in output
+
+    def test_build_display_is_playing_fn_false_resets_to_ready_preserving_last_played(self) -> None:
+        """Test _build_display resets playing state when is_playing_fn transitions to False."""
+        playing = True
+        rec_console = Console(force_terminal=False, width=120, record=True)
+        status = StatusDisplay(
+            console=rec_console,
+            device_name="Test Device",
+            volume=0.75,
+            sound_count=10,
+            hotkey_count=5,
+            is_playing_fn=lambda: playing,
+        )
+        status.update_playing("airhorn", "<f1>")
+        _ = status._build_display()
+        assert status.is_playing is True
+
+        playing = False
+        panel = status._build_display()
+        rec_console.print(panel)
+        output = rec_console.export_text()
+
+        assert status.is_playing is False
+        assert status.current_sound is None
+        assert status.last_played == "airhorn"
+        assert status.last_played_key == "<f1>"
+        assert "Ready" in output
+        assert "Playing:" not in output
+        assert "airhorn (<F1>)" in output
+
+    def test_build_display_renders_default_and_custom_quit_hint(self) -> None:
+        """Test footer renders default or custom quit_hint without hardcoded ESC."""
+        default_console = Console(force_terminal=False, width=120, record=True)
+        default_status = StatusDisplay(
+            console=default_console,
+            device_name="Test Device",
+            volume=0.5,
+            sound_count=2,
+            hotkey_count=2,
+        )
+        default_console.print(default_status._build_display())
+        default_output = default_console.export_text()
+
+        assert "Press Ctrl+Shift+Q or Ctrl+C to stop listening" in default_output
+        assert "ESC" not in default_output
+
+        custom_console = Console(force_terminal=False, width=120, record=True)
+        custom_status = StatusDisplay(
+            console=custom_console,
+            device_name="Test Device",
+            volume=0.5,
+            sound_count=2,
+            hotkey_count=2,
+            quit_hint="F12 or Ctrl+C",
+        )
+        custom_console.print(custom_status._build_display())
+        custom_output = custom_console.export_text()
+
+        assert "Press F12 or Ctrl+C to stop listening" in custom_output
+        assert "ESC" not in custom_output
+
     @patch("muc.status_display.Live")
     def test_start_stop(
         self,

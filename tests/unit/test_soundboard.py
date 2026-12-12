@@ -2,11 +2,12 @@
 """Unit tests for Soundboard class."""
 
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 from rich.console import Console
 
+from muc.metadata import MetadataManager
 from muc.soundboard import Soundboard
 
 
@@ -348,3 +349,97 @@ class TestSoundboardListener:
         soundboard.stop_listening()
 
         assert soundboard.listener is None
+
+    def test_hotkey_handler_invokes_on_hotkey_play_only_on_success(
+        self,
+        console: Console,
+        temp_sounds_dir: Path,
+        mock_audio_manager: MagicMock,
+    ) -> None:
+        """Should invoke on_hotkey_play with sound and hotkey only when play_audio succeeds."""
+        callback = MagicMock()
+        soundboard = Soundboard(
+            mock_audio_manager,
+            temp_sounds_dir,
+            console,
+            on_hotkey_play=callback,
+        )
+        handler = soundboard._create_hotkey_handler("sound1", "<f1>")
+
+        mock_audio_manager.play_audio.return_value = True
+        handler()
+        callback.assert_called_once_with("sound1", "<f1>")
+
+        callback.reset_mock()
+        mock_audio_manager.play_audio.return_value = False
+        handler()
+        callback.assert_not_called()
+
+    def test_hotkey_handler_defers_metadata_writes_when_enabled(
+        self,
+        console: Console,
+        temp_sounds_dir: Path,
+        temp_dir: Path,
+        mock_audio_manager: MagicMock,
+    ) -> None:
+        """Should call metadata.record_play(..., save=False) without writing to disk when deferred."""
+        metadata_file = temp_dir / ".muc" / "metadata.json"
+        metadata_manager = MetadataManager(metadata_file=metadata_file)
+        soundboard = Soundboard(
+            mock_audio_manager,
+            temp_sounds_dir,
+            console,
+            metadata_manager=metadata_manager,
+            defer_metadata_writes=True,
+        )
+        handler = soundboard._create_hotkey_handler("sound1", "<f1>")
+
+        with (
+            patch.object(metadata_manager, "record_play", wraps=metadata_manager.record_play) as mock_record,
+            patch("muc.metadata.atomic_write_json") as mock_write,
+        ):
+            handler()
+
+        mock_record.assert_called_once_with("sound1", save=False)
+        mock_write.assert_not_called()
+        assert not metadata_file.exists()
+        assert metadata_manager.get_metadata("sound1").play_count == 1
+
+    def test_start_listening_merges_extra_hotkeys_with_bound_hotkeys(
+        self,
+        console: Console,
+        temp_sounds_dir: Path,
+        mock_audio_manager: MagicMock,
+        mock_pynput: MagicMock,
+    ) -> None:
+        """Should merge extra_hotkeys with soundboard hotkeys in GlobalHotKeys."""
+        soundboard = Soundboard(mock_audio_manager, temp_sounds_dir, console)
+        soundboard.setup_default_hotkeys()
+        quit_cb = MagicMock()
+
+        soundboard.start_listening(extra_hotkeys={"<ctrl>+<shift>+q": quit_cb})
+
+        mock_pynput.GlobalHotKeys.assert_called_once()
+        handlers = mock_pynput.GlobalHotKeys.call_args.args[0]
+        assert "<f1>" in handlers
+        assert handlers["<ctrl>+<shift>+q"] is quit_cb
+        mock_pynput.GlobalHotKeys.return_value.start.assert_called_once()
+
+    def test_start_listening_with_only_extra_hotkeys(
+        self,
+        console: Console,
+        temp_sounds_dir: Path,
+        mock_audio_manager: MagicMock,
+        mock_pynput: MagicMock,
+    ) -> None:
+        """Should start listener when only extra_hotkeys are provided."""
+        soundboard = Soundboard(mock_audio_manager, temp_sounds_dir, console)
+        quit_cb = MagicMock()
+
+        soundboard.start_listening(extra_hotkeys={"<ctrl>+<shift>+q": quit_cb})
+
+        mock_pynput.GlobalHotKeys.assert_called_once()
+        handlers = mock_pynput.GlobalHotKeys.call_args.args[0]
+        assert list(handlers.keys()) == ["<ctrl>+<shift>+q"]
+        assert handlers["<ctrl>+<shift>+q"] is quit_cb
+        mock_pynput.GlobalHotKeys.return_value.start.assert_called_once()
