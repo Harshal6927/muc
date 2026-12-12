@@ -2,19 +2,55 @@
 # ruff: noqa: DOC201, DOC402
 """Shared pytest fixtures for MUC tests."""
 
+import importlib
+import sys
+import types
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
 from rich.console import Console
 
-from muc.exceptions import DeviceNoOutputError, DeviceNotFoundError
-from muc.logging_config import reset_logging
-from muc.validators import AudioFileInfo, DeviceInfo
 
-from .helpers import (
+def _ensure_sounddevice_importable() -> None:
+    """Install a fallback sounddevice stub when PortAudio cannot initialize."""
+    if "sounddevice" in sys.modules:
+        return
+    try:
+        importlib.import_module("sounddevice")
+    except Exception as exc:
+        if not isinstance(exc, OSError) and type(exc).__name__ != "PortAudioError":
+            raise
+
+        class _PortAudioError(Exception):
+            """Fallback PortAudioError when PortAudio is unavailable."""
+
+        def _query_devices(device: int | str | None = None, kind: str | None = None) -> list[dict[str, Any]]:
+            """Mimic sounddevice.query_devices when no PortAudio backend is available."""
+            if device is not None:
+                raise ValueError(f"No audio device available: {device}")
+            return []
+
+        stub = types.ModuleType("sounddevice")
+        stub.PortAudioError = _PortAudioError  # type: ignore[attr-defined]
+        stub.query_devices = MagicMock(side_effect=_query_devices)  # type: ignore[attr-defined]
+        stub.query_hostapis = MagicMock(return_value=[])  # type: ignore[attr-defined]
+        stub.play = MagicMock()  # type: ignore[attr-defined]
+        stub.stop = MagicMock()  # type: ignore[attr-defined]
+        stub.get_stream = MagicMock(return_value=None)  # type: ignore[attr-defined]
+        sys.modules["sounddevice"] = stub
+
+
+_ensure_sounddevice_importable()
+
+from muc.exceptions import DeviceNoOutputError, DeviceNotFoundError  # noqa: E402
+from muc.logging_config import reset_logging  # noqa: E402
+from muc.validators import AudioFileInfo, DeviceInfo  # noqa: E402
+
+from .helpers import (  # noqa: E402
     make_audio_file_info,
     make_device_info,
     make_query_devices_side_effect,
