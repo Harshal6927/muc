@@ -2,10 +2,8 @@
 # ruff: noqa: DOC201, DOC402
 """Shared pytest fixtures for MUC tests."""
 
-import tempfile
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
 from unittest.mock import MagicMock, patch
 
 import numpy as np
@@ -15,6 +13,14 @@ from rich.console import Console
 from muc.exceptions import DeviceNoOutputError, DeviceNotFoundError
 from muc.logging_config import reset_logging
 from muc.validators import AudioFileInfo, DeviceInfo
+
+from .helpers import (
+    make_audio_file_info,
+    make_device_info,
+    make_query_devices_side_effect,
+    make_recording_console,
+    make_sound_dir,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -38,14 +44,13 @@ def reset_loguru() -> Iterator[None]:
 @pytest.fixture
 def console() -> Console:
     """Create a console that captures output for testing."""
-    return Console(force_terminal=True, width=120, record=True)
+    return make_recording_console(force_terminal=True, width=120)
 
 
 @pytest.fixture
-def temp_dir() -> Iterator[Path]:
-    """Create a temporary directory for test files."""
-    with tempfile.TemporaryDirectory() as tmpdir:
-        yield Path(tmpdir)
+def temp_dir(tmp_path: Path) -> Path:
+    """Provide a temporary directory for test files."""
+    return tmp_path
 
 
 @pytest.fixture
@@ -69,17 +74,11 @@ def sample_config_data() -> dict:
 @pytest.fixture
 def temp_sounds_dir(temp_dir: Path) -> Path:
     """Create a temporary sounds directory with sample placeholder files."""
-    sounds_dir = temp_dir / "sounds"
-    sounds_dir.mkdir(parents=True, exist_ok=True)
-
-    # Create empty placeholder files (actual audio not needed for scanning tests)
-    (sounds_dir / "sound1.wav").touch()
-    (sounds_dir / "sound2.mp3").touch()
-    (sounds_dir / "sound3.ogg").touch()
-    (sounds_dir / "subdir").mkdir()
-    (sounds_dir / "subdir" / "sound4.flac").touch()
-
-    return sounds_dir
+    return make_sound_dir(
+        temp_dir,
+        "sounds",
+        ["sound1.wav", "sound2.mp3", "sound3.ogg", "subdir/sound4.flac"],
+    )
 
 
 @pytest.fixture
@@ -88,15 +87,7 @@ def mock_audio_validation() -> Iterator[None]:
 
     def mock_validate(file_path: Path) -> AudioFileInfo:
         """Return mock validation info for any supported audio file."""
-        return AudioFileInfo(
-            path=file_path,
-            duration=1.0,
-            sample_rate=44100,
-            channels=2,
-            format="WAV",
-            is_valid=True,
-            error=None,
-        )
+        return make_audio_file_info(file_path)
 
     with patch("muc.soundboard.validate_audio_file_safe", side_effect=mock_validate):
         yield
@@ -128,12 +119,11 @@ def mock_device_validation(mock_device_list: list[dict[str, int | str]]) -> Iter
                 details={"device_name": str(device["name"])},
             )
 
-        return DeviceInfo(
-            id=device_id,
+        return make_device_info(
+            device_id=device_id,
             name=str(device["name"]),
             input_channels=int(device["max_input_channels"]),
             output_channels=int(device["max_output_channels"]),
-            is_valid_output=int(device["max_output_channels"]) > 0,
         )
 
     with patch("muc.audio_manager.validate_device", side_effect=mock_validate):
@@ -156,16 +146,9 @@ def mock_device_list() -> list[dict[str, int | str]]:
 def mock_sounddevice(mock_device_list: list[dict[str, int | str]]) -> Iterator[MagicMock]:
     """Mock sounddevice module for testing without audio hardware."""
     with patch("muc.audio_manager.sd") as mock_sd:
-        # Set up device query behavior
-        def query_devices_handler(idx: int | None = None) -> Any:  # noqa: ANN401
-            if idx is None:
-                return mock_device_list
-            if 0 <= idx < len(mock_device_list):
-                return mock_device_list[idx]
-            msg = f"Invalid device index: {idx}"
-            raise ValueError(msg)
-
-        mock_sd.query_devices = MagicMock(side_effect=query_devices_handler)
+        mock_sd.query_devices = MagicMock(
+            side_effect=make_query_devices_side_effect(mock_device_list, raise_value_error=True),
+        )
         mock_sd.play = MagicMock()
         mock_sd.stop = MagicMock()
         mock_sd.get_stream = MagicMock(return_value=None)

@@ -1,9 +1,11 @@
 # Copyright (c) 2025. All rights reserved.
 """Unit tests for logging_config module."""
 
-import tempfile
+from collections.abc import Iterator
 from pathlib import Path
 from unittest.mock import patch
+
+import pytest
 
 from muc.logging_config import (
     LOG_DIR,
@@ -13,6 +15,18 @@ from muc.logging_config import (
     reset_logging,
     setup_logging,
 )
+
+
+@pytest.fixture
+def patched_log_dir(tmp_path: Path) -> Iterator[Path]:
+    """Patch LOG_DIR and LOG_FILE to an isolated temporary directory."""
+    test_log_dir = tmp_path / ".muc" / "logs"
+    test_log_file = test_log_dir / "muc.log"
+    with (
+        patch("muc.logging_config.LOG_DIR", test_log_dir),
+        patch("muc.logging_config.LOG_FILE", test_log_file),
+    ):
+        yield test_log_dir
 
 
 class TestLoggingConstants:
@@ -32,57 +46,30 @@ class TestLoggingConstants:
 class TestSetupLogging:
     """Tests for setup_logging function."""
 
-    def test_creates_log_directory(self) -> None:
+    def test_creates_log_directory(self, patched_log_dir: Path) -> None:
         """setup_logging should create log directory."""
-        with tempfile.TemporaryDirectory() as tmpdir:
-            test_log_dir = Path(tmpdir) / ".muc" / "logs"
-            test_log_file = test_log_dir / "muc.log"
+        reset_logging()
+        setup_logging(debug=False, log_to_file=False)
 
-            with (
-                patch("muc.logging_config.LOG_DIR", test_log_dir),
-                patch("muc.logging_config.LOG_FILE", test_log_file),
-            ):
-                reset_logging()  # Reset any previous state
-                setup_logging(debug=False, log_to_file=False)
+        assert patched_log_dir.exists()
 
-                assert test_log_dir.exists()
-
-    def test_idempotent_initialization(self) -> None:
+    def test_idempotent_initialization(self, patched_log_dir: Path) -> None:
         """setup_logging should be idempotent (safe to call multiple times)."""
-        reset_logging()  # Reset state
-
-        with tempfile.TemporaryDirectory() as tmpdir:
-            test_log_dir = Path(tmpdir) / ".muc" / "logs"
-            test_log_file = test_log_dir / "muc.log"
-
-            with (
-                patch("muc.logging_config.LOG_DIR", test_log_dir),
-                patch("muc.logging_config.LOG_FILE", test_log_file),
-            ):
-                # Call twice - should not raise
-                setup_logging(debug=False, log_to_file=False)
-                setup_logging(debug=False, log_to_file=False)
+        reset_logging()
+        setup_logging(debug=False, log_to_file=False)
+        setup_logging(debug=False, log_to_file=False)
 
 
 class TestInitLogging:
     """Tests for init_logging function."""
 
-    def test_init_logging_calls_setup(self) -> None:
+    def test_init_logging_calls_setup(self, patched_log_dir: Path) -> None:
         """init_logging should call setup_logging."""
         reset_logging()
+        init_logging(debug=False)
 
-        with tempfile.TemporaryDirectory() as tmpdir:
-            test_log_dir = Path(tmpdir) / ".muc" / "logs"
-            test_log_file = test_log_dir / "muc.log"
-
-            with (
-                patch("muc.logging_config.LOG_DIR", test_log_dir),
-                patch("muc.logging_config.LOG_FILE", test_log_file),
-            ):
-                init_logging(debug=False)
-
-                assert test_log_dir.exists()
-                reset_logging()
+        assert patched_log_dir.exists()
+        reset_logging()
 
 
 class TestGetLogger:
@@ -96,29 +83,19 @@ class TestGetLogger:
     def test_logger_has_name(self) -> None:
         """Logger should be bound with the specified name."""
         logger = get_logger("my_module")
-        # loguru binds extra data, so we check it works without error
         assert logger is not None
 
 
 class TestResetLogging:
     """Tests for reset_logging function."""
 
-    def test_reset_allows_reinit(self) -> None:
+    def test_reset_allows_reinit(self, patched_log_dir: Path) -> None:
         """reset_logging should allow re-initialization."""
-        with tempfile.TemporaryDirectory() as tmpdir:
-            test_log_dir = Path(tmpdir) / ".muc" / "logs"
-            test_log_file = test_log_dir / "muc.log"
-
-            with (
-                patch("muc.logging_config.LOG_DIR", test_log_dir),
-                patch("muc.logging_config.LOG_FILE", test_log_file),
-            ):
-                reset_logging()
-                init_logging(debug=False)
-                reset_logging()
-                # Should be able to init again
-                init_logging(debug=True)
-                reset_logging()
+        reset_logging()
+        init_logging(debug=False)
+        reset_logging()
+        init_logging(debug=True)
+        reset_logging()
 
 
 class TestLoggingIntegration:
@@ -132,7 +109,6 @@ class TestLoggingIntegration:
         setup_logging(debug=True, log_to_file=False)
         logger = get_logger("test")
 
-        # Should not raise
         logger.debug("Debug message")
         logger.info("Info message")
         logger.warning("Warning message")

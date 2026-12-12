@@ -22,6 +22,23 @@ from muc.validators import (
     validate_device,
     validate_device_safe,
 )
+from tests.helpers import make_query_devices_side_effect
+
+
+def _make_sf_info(
+    *,
+    duration: float = 1.0,
+    samplerate: int = 44100,
+    channels: int = 2,
+    fmt: str = "WAV",
+) -> MagicMock:
+    """Create a mock ``soundfile.info`` return object."""
+    info = MagicMock()
+    info.duration = duration
+    info.samplerate = samplerate
+    info.channels = channels
+    info.format = fmt
+    return info
 
 
 class TestSupportedFormats:
@@ -68,7 +85,7 @@ class TestValidateAudioFile:
             validate_audio_file(unsupported_file)
 
         assert ".xyz" in exc_info.value.message
-        assert ".wav" in exc_info.value.suggestion  # Suggests valid formats
+        assert ".wav" in exc_info.value.suggestion
 
     def test_m4a_format_rejected_as_unsupported(self, temp_dir: Path) -> None:
         """Should reject .m4a files as unsupported."""
@@ -94,12 +111,7 @@ class TestValidateAudioFile:
         """Should return AudioFileInfo for valid files (mocked)."""
         valid_file = temp_dir / "test.wav"
         valid_file.touch()
-
-        mock_info = MagicMock()
-        mock_info.duration = 2.5
-        mock_info.samplerate = 44100
-        mock_info.channels = 2
-        mock_info.format = "WAV"
+        mock_info = _make_sf_info(duration=2.5)
 
         with patch("muc.validators.sf.info", return_value=mock_info):
             result = validate_audio_file(valid_file)
@@ -139,12 +151,7 @@ class TestValidateAudioFileSafe:
         """Should return valid AudioFileInfo for good files (mocked)."""
         valid_file = temp_dir / "good.wav"
         valid_file.touch()
-
-        mock_info = MagicMock()
-        mock_info.duration = 1.0
-        mock_info.samplerate = 48000
-        mock_info.channels = 1
-        mock_info.format = "WAV"
+        mock_info = _make_sf_info(duration=1.0, samplerate=48000, channels=1)
 
         with patch("muc.validators.sf.info", return_value=mock_info):
             result = validate_audio_file_safe(valid_file)
@@ -179,12 +186,7 @@ class TestValidateDevice:
             {"name": "Microphone", "max_input_channels": 2, "max_output_channels": 0},
         ]
 
-        def query_mock(idx: int | None = None) -> list[dict[str, str | int]] | dict[str, str | int]:
-            if idx is None:
-                return mock_devices
-            return mock_devices[idx]
-
-        with patch("muc.validators.sd.query_devices", side_effect=query_mock):
+        with patch("muc.validators.sd.query_devices", side_effect=make_query_devices_side_effect(mock_devices)):
             with pytest.raises(DeviceNoOutputError) as exc_info:
                 validate_device(0)
 
@@ -196,12 +198,7 @@ class TestValidateDevice:
             {"name": "Speakers", "max_input_channels": 0, "max_output_channels": 2},
         ]
 
-        def query_mock(idx: int | None = None) -> list[dict[str, str | int]] | dict[str, str | int]:
-            if idx is None:
-                return mock_devices
-            return mock_devices[idx]
-
-        with patch("muc.validators.sd.query_devices", side_effect=query_mock):
+        with patch("muc.validators.sd.query_devices", side_effect=make_query_devices_side_effect(mock_devices)):
             result = validate_device(0)
 
         assert isinstance(result, DeviceInfo)
@@ -250,8 +247,7 @@ class TestValidateDeviceSafe:
     def test_returns_none_for_invalid_device(self) -> None:
         """Should return None for invalid device."""
         with patch("muc.validators.sd.query_devices", return_value=[]):
-            result = validate_device_safe(99)
-            assert result is None
+            assert validate_device_safe(99) is None
 
     def test_returns_info_for_valid_device(self) -> None:
         """Should return DeviceInfo for valid device."""
@@ -259,12 +255,7 @@ class TestValidateDeviceSafe:
             {"name": "Headphones", "max_input_channels": 0, "max_output_channels": 2},
         ]
 
-        def query_mock(idx: int | None = None) -> list[dict[str, str | int]] | dict[str, str | int]:
-            if idx is None:
-                return mock_devices
-            return mock_devices[idx]
-
-        with patch("muc.validators.sd.query_devices", side_effect=query_mock):
+        with patch("muc.validators.sd.query_devices", side_effect=make_query_devices_side_effect(mock_devices)):
             result = validate_device_safe(0)
 
         assert result is not None

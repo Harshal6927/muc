@@ -1,15 +1,25 @@
 # Copyright (c) 2025. All rights reserved.
 """Tests for profile manager module."""
 
-import json
-import tempfile
-from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
 from muc.profile_manager import Profile, ProfileManager
+from tests.helpers import write_json
+
+
+@pytest.fixture
+def temp_base_dir(tmp_path: Path) -> Path:
+    """Provide a temporary base directory for ProfileManager tests."""
+    return tmp_path
+
+
+def _set_custom_default(manager: ProfileManager, name: str = "custom_default") -> None:
+    """Create a profile and configure it as the manager's default."""
+    manager.create_profile(name)
+    manager.set_default_profile(name)
 
 
 class TestProfile:
@@ -163,17 +173,6 @@ class TestProfileManager:
     """Test the ProfileManager class."""
 
     @pytest.fixture
-    def temp_base_dir(self) -> Iterator[Path]:
-        """Create a temporary base directory for testing.
-
-        Yields:
-            Path: Temporary directory path.
-
-        """
-        with tempfile.TemporaryDirectory() as tmpdir:
-            yield Path(tmpdir)
-
-    @pytest.fixture
     def manager(self, temp_base_dir: Path) -> ProfileManager:
         """Create a ProfileManager with a temp directory.
 
@@ -258,14 +257,12 @@ class TestProfileManager:
 
     def test_create_profile_copy_from(self, manager: ProfileManager) -> None:
         """Test creating a profile by copying from another."""
-        # Create source profile with custom settings
         source = manager.get_profile("default")
         assert source is not None
         source.volume = 0.7
         source.output_device_id = 5
         manager.save_profile(source)
 
-        # Create copy
         copy = manager.create_profile("copy", copy_from="default")
         assert copy.volume == 0.7
         assert copy.output_device_id == 5
@@ -320,16 +317,14 @@ class TestProfileManager:
 
     def test_delete_custom_default_profile_raises(self, manager: ProfileManager) -> None:
         """Test that deleting the configured default_profile_name raises ValueError."""
-        manager.create_profile("custom_default")
-        manager.set_default_profile("custom_default")
+        _set_custom_default(manager)
 
         with pytest.raises(ValueError, match="Cannot delete the default profile"):
             manager.delete_profile("custom_default")
 
     def test_delete_active_profile_switches_to_custom_default(self, manager: ProfileManager) -> None:
         """Test deleting active profile switches active_profile_name to custom default_profile_name."""
-        manager.create_profile("custom_default")
-        manager.set_default_profile("custom_default")
+        _set_custom_default(manager)
         manager.create_profile("temporary")
         manager.switch_profile("temporary")
 
@@ -338,8 +333,7 @@ class TestProfileManager:
 
     def test_get_active_profile_falls_back_to_default_profile_name(self, manager: ProfileManager) -> None:
         """Test get_active_profile falls back to default_profile_name before 'default'."""
-        manager.create_profile("custom_default")
-        manager.set_default_profile("custom_default")
+        _set_custom_default(manager)
         manager.active_profile_name = "missing_profile"
 
         active = manager.get_active_profile()
@@ -401,36 +395,21 @@ class TestProfileManager:
 class TestLegacyConfigMigration:
     """Test legacy config migration."""
 
-    @pytest.fixture
-    def temp_base_dir(self) -> Iterator[Path]:
-        """Create a temporary base directory for testing.
-
-        Yields:
-            Path: Temporary directory path.
-
-        """
-        with tempfile.TemporaryDirectory() as tmpdir:
-            yield Path(tmpdir)
-
     def test_migrate_legacy_config(self, temp_base_dir: Path) -> None:
         """Test that legacy config is migrated to profile format."""
-        # Create legacy config (without version field - the key indicator of legacy format)
-        config_file = temp_base_dir / "config.json"
-        legacy_config = {
-            "output_device_id": 3,
-            "volume": 0.8,
-            "sounds_dir": "/path/to/sounds",
-            "hotkeys": {"<f1>": "sound1"},
-            "hotkey_mode": "merged",
-        }
-        config_file.parent.mkdir(parents=True, exist_ok=True)
-        with config_file.open("w") as f:
-            json.dump(legacy_config, f)
+        config_file = write_json(
+            temp_base_dir / "config.json",
+            {
+                "output_device_id": 3,
+                "volume": 0.8,
+                "sounds_dir": "/path/to/sounds",
+                "hotkeys": {"<f1>": "sound1"},
+                "hotkey_mode": "merged",
+            },
+        )
 
-        # Initialize ProfileManager - should trigger migration
         manager = ProfileManager(base_dir=temp_base_dir)
 
-        # Check migration
         profile = manager.get_profile("default")
         assert profile is not None
         assert profile.output_device_id == 3
@@ -438,40 +417,28 @@ class TestLegacyConfigMigration:
         assert profile.sounds_dir == "/path/to/sounds"
         assert profile.hotkeys == {"<f1>": "sound1"}
 
-        # Check backup was created
         backup_file = config_file.with_suffix(".json.legacy_backup")
         assert backup_file.exists()
 
     def test_already_migrated_config_not_remigrated(self, temp_base_dir: Path) -> None:
         """Test that already migrated config is not re-migrated."""
-        # Create new-format config
-        config_file = temp_base_dir / "config.json"
-        new_config = {
-            "version": 2,
-            "default_profile": "default",
-            "active_profile": "custom",
-            "global_settings": {},
-        }
-        config_file.parent.mkdir(parents=True, exist_ok=True)
-        with config_file.open("w") as f:
-            json.dump(new_config, f)
+        write_json(
+            temp_base_dir / "config.json",
+            {
+                "version": 2,
+                "default_profile": "default",
+                "active_profile": "custom",
+                "global_settings": {},
+            },
+        )
+        write_json(
+            temp_base_dir / "profiles" / "default.json",
+            {"name": "default", "settings": {"volume": 0.5}},
+        )
 
-        # Create profiles directory with default profile
-        profiles_dir = temp_base_dir / "profiles"
-        profiles_dir.mkdir(parents=True, exist_ok=True)
-        default_profile = {
-            "name": "default",
-            "settings": {"volume": 0.5},
-        }
-        with (profiles_dir / "default.json").open("w") as f:
-            json.dump(default_profile, f)
-
-        # Initialize ProfileManager
         manager = ProfileManager(base_dir=temp_base_dir)
 
-        # Check that active profile setting was preserved
         assert manager.active_profile_name == "custom"
-        # Check that profile settings were preserved
         profile = manager.get_profile("default")
         assert profile is not None
         assert profile.volume == 0.5

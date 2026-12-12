@@ -1,6 +1,7 @@
 # Copyright (c) 2025. All rights reserved.
 """Tests for the interactive_menu module."""
 
+from collections.abc import Iterable
 from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -12,6 +13,42 @@ from rich.table import Table
 
 from muc.interactive_menu import InteractiveMenu
 from muc.search import SearchResult
+from tests.helpers import make_recording_console
+
+
+def _printed_messages(mock_console: MagicMock) -> list[str]:
+    """Return stringified first positional arguments passed to ``mock_console.print``."""
+    return [str(call.args[0]) for call in mock_console.print.call_args_list if call.args]
+
+
+def _make_mock_sd(*, device_name: str | None = None, error: Exception | None = None) -> MagicMock:
+    """Create a mock ``sounddevice`` module for header tests."""
+    mock_sd = MagicMock()
+    mock_sd.PortAudioError = OSError
+    if error is not None:
+        mock_sd.query_devices.side_effect = error
+    elif device_name is not None:
+        mock_sd.query_devices.return_value = {"name": device_name}
+    return mock_sd
+
+
+def _assert_listening_cleanup(mock_soundboard: MagicMock) -> None:
+    """Assert listener start/stop and metadata flush cleanup after listening exits."""
+    mock_soundboard.start_listening.assert_called_once()
+    mock_soundboard.stop_listening.assert_called_once()
+    mock_soundboard.metadata.flush.assert_called_once()
+    assert mock_soundboard.defer_metadata_writes is False
+
+
+def _make_search_menu(sound_names: Iterable[str]) -> tuple[InteractiveMenu, Console, MagicMock]:
+    """Build an InteractiveMenu with a recording console and mocked sound library."""
+    recording_console = make_recording_console()
+    soundboard = MagicMock()
+    soundboard.sounds = {name: Path(f"/path/to/{name}.mp3") for name in sound_names}
+    soundboard.metadata.get_metadata.return_value.tags = []
+    audio_manager = MagicMock()
+    menu = InteractiveMenu(recording_console, soundboard, audio_manager)
+    return menu, recording_console, soundboard
 
 
 class TestInteractiveMenu:
@@ -89,9 +126,7 @@ class TestInteractiveMenu:
 
     def test_build_header_returns_panel(self, menu: InteractiveMenu) -> None:
         """Test that _build_header returns a Panel."""
-        mock_sd = MagicMock()
-        mock_sd.PortAudioError = OSError
-        mock_sd.query_devices.return_value = {"name": "CABLE Input (VB-Audio Virtual Cable)"}
+        mock_sd = _make_mock_sd(device_name="CABLE Input (VB-Audio Virtual Cable)")
         with patch("muc.interactive_menu.sd", mock_sd):
             panel = menu._build_header()
             assert isinstance(panel, Panel)
@@ -109,9 +144,7 @@ class TestInteractiveMenu:
 
     def test_build_header_lazy_imports_sd_and_handles_error(self, menu: InteractiveMenu) -> None:
         """Test _build_header lazy-imports sounddevice and handles query errors."""
-        mock_sd = MagicMock()
-        mock_sd.PortAudioError = OSError
-        mock_sd.query_devices.side_effect = OSError("Device unavailable")
+        mock_sd = _make_mock_sd(error=OSError("Device unavailable"))
         with (
             patch("muc.interactive_menu.sd", None),
             patch.dict("sys.modules", {"sounddevice": mock_sd}),
@@ -177,7 +210,7 @@ class TestInteractiveMenu:
 
         mock_soundboard.list_sounds.assert_called_once()
         mock_pause.assert_called_once_with("Press any key to continue...")
-        printed = [str(call.args[0]) for call in mock_console.print.call_args_list if call.args]
+        printed = _printed_messages(mock_console)
         assert any("Invalid choice" in msg for msg in printed)
         assert any("Goodbye" in msg for msg in printed)
 
@@ -303,8 +336,7 @@ class TestInteractiveMenu:
             menu._play_sound()
 
         mock_soundboard.play_sound.assert_not_called()
-        printed = [str(call.args[0]) for call in mock_console.print.call_args_list if call.args]
-        assert any("No sounds matching" in msg for msg in printed)
+        assert any("No sounds matching" in msg for msg in _printed_messages(mock_console))
 
     def test_change_device_success_saves_profile(
         self,
@@ -394,10 +426,7 @@ class TestInteractiveMenu:
         menu._start_listening()
 
         assert deferred_at_start == [True]
-        mock_soundboard.start_listening.assert_called_once()
-        mock_soundboard.stop_listening.assert_called_once()
-        mock_soundboard.metadata.flush.assert_called_once()
-        assert mock_soundboard.defer_metadata_writes is False
+        _assert_listening_cleanup(mock_soundboard)
 
     def test_start_listening_handles_keyboard_interrupt_and_flushes(
         self,
@@ -413,12 +442,9 @@ class TestInteractiveMenu:
         with patch("muc.interactive_menu.threading", mock_threading):
             menu._start_listening()
 
-        mock_soundboard.start_listening.assert_called_once()
         assert "extra_hotkeys" in mock_soundboard.start_listening.call_args.kwargs
         assert "<ctrl>+<shift>+q" in mock_soundboard.start_listening.call_args.kwargs["extra_hotkeys"]
-        mock_soundboard.stop_listening.assert_called_once()
-        mock_soundboard.metadata.flush.assert_called_once()
-        assert mock_soundboard.defer_metadata_writes is False
+        _assert_listening_cleanup(mock_soundboard)
 
 
 class TestInteractiveMenuSearch:
@@ -463,15 +489,7 @@ class TestInteractiveMenuSearch:
 
     def test_search_single_result_highlights_and_plays_on_confirm(self) -> None:
         """Test _search highlights matched substring and plays single result when confirmed."""
-        recording_console = Console(force_terminal=False, width=120, record=True)
-        soundboard = MagicMock()
-        soundboard.sounds = {
-            "airhorn": Path("/path/to/airhorn.mp3"),
-            "rickroll": Path("/path/to/rickroll.mp3"),
-        }
-        soundboard.metadata.get_metadata.return_value.tags = []
-        audio_manager = MagicMock()
-        menu = InteractiveMenu(recording_console, soundboard, audio_manager)
+        menu, recording_console, soundboard = _make_search_menu(["airhorn", "rickroll"])
 
         with (
             patch("muc.interactive_menu.highlight_match", wraps=lambda text, q: f"[{q}]{text}") as mock_hl,
@@ -488,16 +506,7 @@ class TestInteractiveMenuSearch:
 
     def test_search_multiple_results_plays_selected_index(self) -> None:
         """Test _search displays multiple results and plays user-selected index."""
-        recording_console = Console(force_terminal=False, width=120, record=True)
-        soundboard = MagicMock()
-        soundboard.sounds = {
-            "airhorn": Path("/path/to/airhorn.mp3"),
-            "foghorn": Path("/path/to/foghorn.mp3"),
-            "rickroll": Path("/path/to/rickroll.mp3"),
-        }
-        soundboard.metadata.get_metadata.return_value.tags = []
-        audio_manager = MagicMock()
-        menu = InteractiveMenu(recording_console, soundboard, audio_manager)
+        menu, recording_console, soundboard = _make_search_menu(["airhorn", "foghorn", "rickroll"])
 
         with (
             patch("muc.interactive_menu.click.prompt", side_effect=["horn", 2]),
@@ -513,15 +522,7 @@ class TestInteractiveMenuSearch:
 
     def test_search_multiple_results_declined_does_not_play(self) -> None:
         """Test _search does not play when user declines to play any result."""
-        recording_console = Console(force_terminal=False, width=120, record=True)
-        soundboard = MagicMock()
-        soundboard.sounds = {
-            "airhorn": Path("/path/to/airhorn.mp3"),
-            "foghorn": Path("/path/to/foghorn.mp3"),
-        }
-        soundboard.metadata.get_metadata.return_value.tags = []
-        audio_manager = MagicMock()
-        menu = InteractiveMenu(recording_console, soundboard, audio_manager)
+        menu, _, soundboard = _make_search_menu(["airhorn", "foghorn"])
 
         with (
             patch("muc.interactive_menu.click.prompt", return_value="horn"),

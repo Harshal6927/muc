@@ -11,10 +11,11 @@ from unittest.mock import MagicMock, patch
 import numpy as np
 import pytest
 
-from muc.cache import CachedAudio, LRUAudioCache
+from muc.cache import LRUAudioCache
 from muc.scan_cache import ScanCache
 from muc.soundboard import Soundboard
 from muc.validators import AudioFileInfo
+from tests.helpers import make_audio_file_info, make_cached_audio, touch_files
 
 
 class TestStartupPerformance:
@@ -28,8 +29,7 @@ class TestStartupPerformance:
             Path to the temporary directory containing test sound files
 
         """
-        for i in range(100):
-            (tmp_path / f"sound_{i:03d}.wav").touch()
+        touch_files(tmp_path, [f"sound_{i:03d}.wav" for i in range(100)])
         return tmp_path
 
     def test_cli_lazy_import_startup(self) -> None:
@@ -65,15 +65,7 @@ class TestStartupPerformance:
 
         def slow_validate(file_path: Path) -> AudioFileInfo:
             time.sleep(0.001)
-            return AudioFileInfo(
-                path=file_path,
-                duration=1.0,
-                sample_rate=44100,
-                channels=2,
-                format="WAV",
-                is_valid=True,
-                error=None,
-            )
+            return make_audio_file_info(file_path)
 
         with patch("muc.soundboard.validate_audio_file_safe", side_effect=slow_validate) as mock_validate:
             cold_start = time.perf_counter()
@@ -112,22 +104,14 @@ class TestCachePerformance:
         """Cache operations should be under 1ms."""
         cache = LRUAudioCache(max_size_bytes=100 * 1024 * 1024)
         data = np.zeros((44100 * 5,), dtype=np.float32)  # 5 seconds of audio
+        cached = make_cached_audio(data=data, path="test.wav")
 
-        cached = CachedAudio(
-            data=data,
-            samplerate=44100,
-            size_bytes=data.nbytes,
-            path=Path("test.wav"),
-        )
-
-        # Test put
         start = time.perf_counter()
         cache.put("test.wav", cached)
         put_time = time.perf_counter() - start
 
         assert put_time < 0.001, f"Cache put took {put_time * 1000:.3f}ms"
 
-        # Test get
         start = time.perf_counter()
         _ = cache.get("test.wav")
         get_time = time.perf_counter() - start
@@ -140,20 +124,10 @@ class TestCachePerformance:
         Target: <20ms latency for cached audio retrieval.
         """
         cache = LRUAudioCache()
-
-        # Simulate realistic audio data (44100 Hz, 5 seconds, stereo)
         rng = np.random.default_rng()
         data = rng.random((44100 * 5, 2), dtype=np.float32)
-        cached = CachedAudio(
-            data=data,
-            samplerate=44100,
-            size_bytes=data.nbytes,
-            path=Path("test.wav"),
-        )
+        cache.put("test.wav", make_cached_audio(data=data, path="test.wav"))
 
-        cache.put("test.wav", cached)
-
-        # Measure retrieval time
         times = []
         for _ in range(100):
             start = time.perf_counter()
@@ -173,21 +147,11 @@ class TestCachePerformance:
         """
         cache = LRUAudioCache(max_size_bytes=10 * 1024 * 1024)  # 10 MB
 
-        # Create 5 sounds
-        sounds = []
         for i in range(5):
             data = np.zeros((10000,), dtype=np.float32)
-            sounds.append(
-                CachedAudio(
-                    data=data,
-                    samplerate=44100,
-                    size_bytes=data.nbytes,
-                    path=Path(f"sound_{i}.wav"),
-                ),
-            )
-            cache.put(f"sound_{i}.wav", sounds[-1])
+            name = f"sound_{i}.wav"
+            cache.put(name, make_cached_audio(data=data, path=name))
 
-        # Simulate access pattern: 80% access to first 2 sounds, 20% to others
         for _ in range(100):
             key = (
                 f"sound_{random.randint(0, 1)}.wav"  # noqa: S311
@@ -208,17 +172,10 @@ class TestMemoryPerformance:
         max_mb = 5
         cache = LRUAudioCache(max_size_bytes=max_mb * 1024 * 1024)
 
-        # Try to add more data than the limit
         for i in range(20):
-            # Each array is about 0.5 MB
-            data = np.zeros((128 * 1024,), dtype=np.float32)
-            cached = CachedAudio(
-                data=data,
-                samplerate=44100,
-                size_bytes=data.nbytes,
-                path=Path(f"sound_{i}.wav"),
-            )
-            cache.put(f"sound_{i}.wav", cached)
+            data = np.zeros((128 * 1024,), dtype=np.float32)  # ~0.5 MB
+            name = f"sound_{i}.wav"
+            cache.put(name, make_cached_audio(data=data, path=name))
 
         stats = cache.stats
         assert stats["size_mb"] <= max_mb, f"Cache size {stats['size_mb']:.1f}MB exceeds limit {max_mb}MB"
@@ -227,27 +184,16 @@ class TestMemoryPerformance:
         """LRU eviction should maintain recently used items."""
         cache = LRUAudioCache(max_size_bytes=1024 * 1024)  # 1 MB
 
-        # Add 4 sounds (each ~0.5 MB = 512KB)
         for i in range(4):
             data = np.zeros((128 * 1024,), dtype=np.float32)  # 512 KB
-            cached = CachedAudio(
-                data=data,
-                samplerate=44100,
-                size_bytes=data.nbytes,
-                path=Path(f"sound_{i}.wav"),
-            )
-            cache.put(f"sound_{i}.wav", cached)
+            name = f"sound_{i}.wav"
+            cache.put(name, make_cached_audio(data=data, path=name))
 
-            # Access sound_0 frequently to keep it in cache
             if i > 0:
                 cache.get("sound_0.wav")
 
-        # Cache can only hold ~2 items (1MB / 512KB)
-        # sound_0 should still be in cache (frequently accessed)
         assert "sound_0.wav" in cache
-        # sound_3 should be in cache (most recently added)
         assert "sound_3.wav" in cache
-        # Earlier sounds should be evicted
         assert len(cache) <= 2
 
 
@@ -257,10 +203,7 @@ class TestPreloadPerformance:
     def test_preload_batch_performance(self, tmp_path: Path) -> None:
         """Preloading should handle multiple files efficiently."""
         cache = LRUAudioCache()
-        files = [tmp_path / f"sound_{i}.wav" for i in range(10)]
-        for f in files:
-            f.touch()
-
+        files = touch_files(tmp_path, [f"sound_{i}.wav" for i in range(10)])
         test_data = np.zeros((1000,), dtype=np.float32)
 
         with patch("muc.cache.sf.read", return_value=(test_data, 44100)):
@@ -269,5 +212,4 @@ class TestPreloadPerformance:
             elapsed = time.perf_counter() - start
 
             assert loaded == 10
-            # Should be reasonably fast even with mocking overhead
             assert elapsed < 1.0, f"Preload took {elapsed:.2f}s"
