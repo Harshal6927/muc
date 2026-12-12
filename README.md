@@ -54,9 +54,15 @@ Play audio files through your microphone in multiplayer games like CS, Battlefie
 
 1. **Install via uv or pip:**
    ```bash
-   uv add muc
+   # Using uv
+   uv tool install muc
+   # or add to a project: uv add muc
    # optional: with yt-dlp for downloading audio
-   uv add muc[yt-dlp]
+   uv tool install "muc[yt-dlp]"
+
+   # Or using pip
+   pip install muc
+   pip install "muc[yt-dlp]"
    ```
 
 2. **Add your audio files:**
@@ -117,7 +123,7 @@ muc search [query] # Fuzzy search for sounds by name or tag
 muc play [name]    # Play a specific sound (prompts if no name)
 muc stop           # Stop currently playing sound
 muc auto           # Play all sounds randomly (use --sequential for alphabetical order)
-muc info [name]    # Show detailed info about a sound
+muc info <name>    # Show detailed info about a sound
 
 # Tags & organization
 muc tag airhorn meme loud    # Add tags to a sound
@@ -140,7 +146,7 @@ muc bind "<ctrl>+a" applause # Bind Ctrl+A to applause
 muc unbind f1                # Remove hotkey binding
 muc unbind airhorn           # Remove all bindings for a sound
 muc hotkeys                  # Show all hotkey bindings
-muc hotkeys-reset            # Reset to default F1-F10 bindings
+muc hotkeys-reset            # Clear all custom hotkey bindings
 muc listen                   # Start hotkey listener (press ESC to stop)
 
 # Queue management
@@ -169,7 +175,7 @@ muc profile set-default <name>  # Set default profile
 # Config export/import
 muc config export <file>     # Export current profile to JSON
 muc config import <file>     # Import profile from JSON
-muc config export-all <file> # Export all profiles to ZIP archive
+muc config export <file> --all # Export all profiles to ZIP archive
 
 # Multiple sounds directories
 muc dirs list                # List configured sounds directories
@@ -247,7 +253,7 @@ View bindings:
 muc hotkeys
 ```
 
-Reset to defaults:
+Clear custom bindings (reverts to default F1-F10 in merged mode):
 ```bash
 muc hotkeys-reset
 ```
@@ -262,7 +268,7 @@ muc interactive
 Features a visual status header showing device, volume, and sound count, plus:
 - 🎵 List & play sounds
 - 🔍 Search sounds (fuzzy matching)
-- ⌨️ View & manage hotkeys
+- ⌨️ View hotkey bindings
 - 🎧 Start hotkey listener
 - ⏹️ Stop current sound
 - 🔊 Adjust volume
@@ -319,7 +325,7 @@ muc download "https://youtu.be/..." --format mp3
 ```
 
 **Requirements for download command:**
-- yt-dlp: `uv add muc[yt-dlp]` or `pip install yt-dlp`
+- yt-dlp: `uv add "muc[yt-dlp]"` or `pip install "muc[yt-dlp]"`
 - ffmpeg: Download from https://ffmpeg.org/download.html
 
 **Manual method:**
@@ -394,13 +400,14 @@ Configuration is stored in `~/.muc/` with support for multiple profiles:
 
 ```
 ~/.muc/
-├── state.json           # Global state (active profile, default profile)
+├── config.json          # Global config (active profile, default profile)
 ├── profiles/
 │   ├── default.json     # Default profile
 │   ├── csgo.json        # Game-specific profile
 │   └── streaming.json   # Custom profile
 ├── metadata.json        # Sound tags, favorites, volumes, play counts
-└── playlists.json       # Saved playlists
+├── playlists.json       # Saved playlists
+└── logs/                # Application logs (muc.log)
 ```
 
 ### Profile Settings
@@ -429,8 +436,8 @@ Each profile contains:
 
 ```bash
 # Create profiles for different games
-muc profile create "CS:GO" --description "Counter-Strike settings"
-muc profile create "Valorant" --copy-from csgo
+muc profile create csgo --display "CS:GO" --description "Counter-Strike settings"
+muc profile create valorant --display "Valorant" --copy csgo
 
 # Switch between profiles
 muc profile switch csgo
@@ -439,7 +446,7 @@ muc profile switch valorant
 # Export/import for backup or sharing
 muc config export csgo-settings.json
 muc config import csgo-settings.json --name "imported-csgo"
-muc config export-all full-backup.zip
+muc config export full-backup.zip --all
 ```
 
 ### Multiple Sounds Directories
@@ -601,7 +608,6 @@ This project implements a clean software architecture:
 ```
 muc/
 ├── src/
-│   ├── __init__.py          # Package initialization
 │   ├── cli.py               # Rich-click CLI commands
 │   ├── profile_manager.py   # Configuration profiles
 │   ├── config_transfer.py   # Export/import configurations
