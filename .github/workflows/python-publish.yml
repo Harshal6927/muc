@@ -20,16 +20,19 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@v10.4.2
 
       - name: Set up Python 3.13
         run: uv python install 3.13
 
       - name: Install dependencies
         run: uv sync --locked --dev
+
+      - name: Install system audio libraries
+        run: sudo apt-get update && sudo apt-get install -y libportaudio2
 
       - name: Run tests with coverage
         run: uv run pytest tests/ --cov=src/muc --cov-report=term-missing -q
@@ -46,9 +49,9 @@ jobs:
       - test
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
 
@@ -59,7 +62,7 @@ jobs:
           python -m build
 
       - name: Upload distributions
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-dists
           path: dist/
@@ -85,7 +88,7 @@ jobs:
 
     steps:
       - name: Retrieve release distributions
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: release-dists
           path: dist/
