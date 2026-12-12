@@ -36,8 +36,12 @@ class TestSetupLogging:
         """setup_logging should create log directory."""
         with tempfile.TemporaryDirectory() as tmpdir:
             test_log_dir = Path(tmpdir) / ".muc" / "logs"
+            test_log_file = test_log_dir / "muc.log"
 
-            with patch("src.logging_config.LOG_DIR", test_log_dir):
+            with (
+                patch("src.logging_config.LOG_DIR", test_log_dir),
+                patch("src.logging_config.LOG_FILE", test_log_file),
+            ):
                 reset_logging()  # Reset any previous state
                 setup_logging(debug=False, log_to_file=False)
 
@@ -49,8 +53,12 @@ class TestSetupLogging:
 
         with tempfile.TemporaryDirectory() as tmpdir:
             test_log_dir = Path(tmpdir) / ".muc" / "logs"
+            test_log_file = test_log_dir / "muc.log"
 
-            with patch("src.logging_config.LOG_DIR", test_log_dir):
+            with (
+                patch("src.logging_config.LOG_DIR", test_log_dir),
+                patch("src.logging_config.LOG_FILE", test_log_file),
+            ):
                 # Call twice - should not raise
                 setup_logging(debug=False, log_to_file=False)
                 setup_logging(debug=False, log_to_file=False)
@@ -65,11 +73,16 @@ class TestInitLogging:
 
         with tempfile.TemporaryDirectory() as tmpdir:
             test_log_dir = Path(tmpdir) / ".muc" / "logs"
+            test_log_file = test_log_dir / "muc.log"
 
-            with patch("src.logging_config.LOG_DIR", test_log_dir):
+            with (
+                patch("src.logging_config.LOG_DIR", test_log_dir),
+                patch("src.logging_config.LOG_FILE", test_log_file),
+            ):
                 init_logging(debug=False)
 
                 assert test_log_dir.exists()
+                reset_logging()
 
 
 class TestGetLogger:
@@ -94,13 +107,18 @@ class TestResetLogging:
         """reset_logging should allow re-initialization."""
         with tempfile.TemporaryDirectory() as tmpdir:
             test_log_dir = Path(tmpdir) / ".muc" / "logs"
+            test_log_file = test_log_dir / "muc.log"
 
-            with patch("src.logging_config.LOG_DIR", test_log_dir):
+            with (
+                patch("src.logging_config.LOG_DIR", test_log_dir),
+                patch("src.logging_config.LOG_FILE", test_log_file),
+            ):
                 reset_logging()
                 init_logging(debug=False)
                 reset_logging()
                 # Should be able to init again
                 init_logging(debug=True)
+                reset_logging()
 
 
 class TestLoggingIntegration:
@@ -111,7 +129,7 @@ class TestLoggingIntegration:
         reset_logging()
 
         # Use log_to_file=False to avoid Windows file locking issues during tests
-        init_logging(debug=True)
+        setup_logging(debug=True, log_to_file=False)
         logger = get_logger("test")
 
         # Should not raise

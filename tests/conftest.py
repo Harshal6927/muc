@@ -18,6 +18,17 @@ from src.validators import AudioFileInfo, DeviceInfo
 
 
 @pytest.fixture(autouse=True)
+def isolate_muc_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Isolate ~/.muc, HOME/USERPROFILE, and log paths to a per-test temporary directory."""
+    log_dir = tmp_path / ".muc" / "logs"
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    monkeypatch.setattr("src.logging_config.LOG_DIR", log_dir)
+    monkeypatch.setattr("src.logging_config.LOG_FILE", log_dir / "muc.log")
+
+
+@pytest.fixture(autouse=True)
 def reset_loguru() -> Generator[None]:
     """Reset loguru logging between tests to avoid handler conflicts."""
     yield

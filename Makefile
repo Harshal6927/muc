@@ -1,4 +1,4 @@
-.PHONY: lint release test test-fast coverage
+.PHONY: lint release test coverage
 
 lint:
 	@echo "Running linters... 🔄"
@@ -22,6 +22,6 @@ coverage:
 	@echo "Coverage report generated in htmlcov/ ✅"
 
 release:
-	@python tools/prepare_release.py
+	@uv run python tools/prepare_release.py
 	@uv sync
 	@uv lock --upgrade

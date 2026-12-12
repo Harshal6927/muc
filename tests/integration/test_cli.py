@@ -361,3 +361,27 @@ class TestCLIMainCommand:
 
         assert result.exit_code == 0
         assert "0.5.1" in result.output
+
+
+class TestCLIProfiles:
+    """Tests for 'muc profile' commands."""
+
+    def test_profile_lifecycle(self, cli_runner: CliRunner) -> None:
+        """Should list, create, switch, show, and delete profiles."""
+        list_result = cli_runner.invoke(cli, ["profile", "list"])
+        assert list_result.exit_code == 0
+        assert "default" in list_result.output
+
+        create_result = cli_runner.invoke(cli, ["profile", "create", "gaming", "--display", "Gaming"], input="n\n")
+        assert create_result.exit_code == 0
+        assert "Gaming" in create_result.output
+
+        switch_result = cli_runner.invoke(cli, ["profile", "switch", "gaming"])
+        assert switch_result.exit_code == 0
+
+        show_result = cli_runner.invoke(cli, ["profile", "show"])
+        assert show_result.exit_code == 0
+        assert "gaming" in show_result.output
+
+        delete_result = cli_runner.invoke(cli, ["profile", "delete", "gaming", "--force"])
+        assert delete_result.exit_code == 0
