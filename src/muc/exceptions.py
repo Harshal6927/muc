@@ -209,7 +209,7 @@ class AudioFileUnsupportedError(AudioFileError):
 
     code: ClassVar[ErrorCode] = ErrorCode.FILE_UNSUPPORTED_FORMAT
     default_message: ClassVar[str] = "Unsupported audio format"
-    default_suggestion: ClassVar[str] = "Convert the file to WAV, MP3, OGG, FLAC, or M4A format"
+    default_suggestion: ClassVar[str] = "Convert the file to WAV, MP3, OGG, or FLAC format"
 
 
 class AudioFilePermissionError(AudioFileError):

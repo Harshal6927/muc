@@ -42,7 +42,7 @@ class TestCachedAudio:
             assert cached.samplerate == 44100
             assert np.array_equal(cached.data, test_data)
             assert cached.path == test_file
-            mock_read.assert_called_once_with(str(test_file), dtype="float32")
+            mock_read.assert_called_once_with(str(test_file), dtype="float32", always_2d=True)
 
 
 class TestLRUAudioCache:
@@ -233,6 +233,61 @@ class TestLRUAudioCache:
 
             assert loaded == 0
             assert len(cache) == 0
+
+    def test_init_zero_size(self) -> None:
+        """Test initialization with zero max size is preserved."""
+        cache = LRUAudioCache(max_size_bytes=0)
+        assert cache.max_size_bytes == 0
+
+    def test_put_rejects_oversized_without_evicting(self) -> None:
+        """Test that oversized entries are rejected without evicting existing items."""
+        cache = LRUAudioCache(max_size_bytes=100)
+
+        small_data = np.zeros((10,), dtype=np.float32)  # 40 bytes
+        small_cached = CachedAudio(
+            data=small_data,
+            samplerate=44100,
+            size_bytes=small_data.nbytes,
+            path=Path("small.wav"),
+        )
+        assert cache.put("small.wav", small_cached) is True
+
+        oversized_data = np.zeros((30,), dtype=np.float32)  # 120 bytes > 100
+        oversized_cached = CachedAudio(
+            data=oversized_data,
+            samplerate=44100,
+            size_bytes=oversized_data.nbytes,
+            path=Path("oversized.wav"),
+        )
+        assert cache.put("oversized.wav", oversized_cached) is False
+
+        assert "small.wav" in cache
+        assert "oversized.wav" not in cache
+        assert cache.stats["entries"] == 1
+        assert cache.stats["size_bytes"] == 40
+
+    def test_preload_skips_oversized_files(self, tmp_path: Path) -> None:
+        """Test that preload does not count files skipped due to exceeding max cache size."""
+        cache = LRUAudioCache(max_size_bytes=100)
+        files = [tmp_path / "small1.wav", tmp_path / "oversized.wav", tmp_path / "small2.wav"]
+
+        small_data = np.zeros((10, 1), dtype=np.float32)  # 40 bytes
+        oversized_data = np.zeros((50, 1), dtype=np.float32)  # 200 bytes > 100
+
+        with patch("muc.cache.sf.read") as mock_read:
+            mock_read.side_effect = [
+                (small_data, 44100),
+                (oversized_data, 44100),
+                (small_data, 44100),
+            ]
+
+            loaded = cache.preload(files)
+
+            assert loaded == 2
+            assert len(cache) == 2
+            assert str(files[0]) in cache
+            assert str(files[1]) not in cache
+            assert str(files[2]) in cache
 
     def test_contains(self) -> None:
         """Test __contains__ method."""

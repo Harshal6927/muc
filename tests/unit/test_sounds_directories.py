@@ -365,7 +365,7 @@ class TestSoundsDirectoryManager:
         sounds_dir = temp_dir / "sounds"
         sounds_dir.mkdir()
 
-        # Create files with all supported extensions
+        # Create files with all supported extensions (and an unsupported .m4a)
         (sounds_dir / "a.wav").touch()
         (sounds_dir / "b.mp3").touch()
         (sounds_dir / "c.ogg").touch()
@@ -375,9 +375,9 @@ class TestSoundsDirectoryManager:
         manager = SoundsDirectoryManager([sounds_dir])
         sounds = manager.scan_all()
 
-        assert len(sounds) == 5
+        assert len(sounds) == 4
         assert "a" in sounds
         assert "b" in sounds
         assert "c" in sounds
         assert "d" in sounds
-        assert "e" in sounds
+        assert "e" not in sounds

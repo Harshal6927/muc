@@ -333,3 +333,106 @@ class TestYouTubeDownloaderIntegration:
             # This would test the flow, but actual module import is tricky
             video_id = downloader.validate_url("https://youtube.com/watch?v=test123abcd")
             assert video_id == "test123abcd"
+
+    def test_replaces_existing_output_file(self, downloader: YouTubeDownloader, temp_dir: Path) -> None:
+        """Should overwrite an existing output file via Path.replace()."""
+        existing_output = temp_dir / "my_sound.wav"
+        existing_output.write_bytes(b"old audio")
+
+        mock_yt_dlp = MagicMock()
+        mock_ydl = MagicMock()
+        mock_yt_dlp.YoutubeDL.return_value.__enter__.return_value = mock_ydl
+        mock_yt_dlp.YoutubeDL.return_value.__exit__.return_value = False
+
+        def mock_download(_urls: list) -> None:
+            temp_file = temp_dir / ".my_sound_temp.wav"
+            temp_file.write_bytes(b"new audio")
+
+        mock_ydl.download.side_effect = mock_download
+
+        with (
+            patch.dict("sys.modules", {"yt_dlp": mock_yt_dlp}),
+            patch("muc.downloader.check_ffmpeg_available", return_value=True),
+        ):
+            result = downloader.download(
+                "https://youtube.com/watch?v=test123abcd",
+                output_name="my_sound",
+            )
+
+        assert result == existing_output
+        assert existing_output.read_bytes() == b"new audio"
+
+    def test_progress_hook_supports_total_bytes_estimate_and_zero_total(
+        self,
+        downloader: YouTubeDownloader,
+        temp_dir: Path,
+    ) -> None:
+        """Should compute progress from total_bytes_estimate and ignore zero totals."""
+        mock_yt_dlp = MagicMock()
+        mock_ydl = MagicMock()
+        captured_opts: list[dict] = []
+
+        def ydl_factory(opts: dict) -> MagicMock:
+            captured_opts.append(opts)
+            cm = MagicMock()
+            cm.__enter__.return_value = mock_ydl
+            cm.__exit__.return_value = False
+            return cm
+
+        mock_yt_dlp.YoutubeDL.side_effect = ydl_factory
+
+        def mock_download(_urls: list) -> None:
+            hook = captured_opts[0]["progress_hooks"][0]
+            hook({"status": "downloading", "downloaded_bytes": 50, "total_bytes_estimate": 200})
+            hook({"status": "downloading", "downloaded_bytes": 50, "total_bytes_estimate": 0})
+            hook({"status": "downloading", "downloaded_bytes": 50, "total_bytes": 0})
+            hook({"status": "finished"})
+            (temp_dir / ".clip_temp.wav").touch()
+
+        mock_ydl.download.side_effect = mock_download
+        progress_callback = MagicMock()
+
+        with (
+            patch.dict("sys.modules", {"yt_dlp": mock_yt_dlp}),
+            patch("muc.downloader.check_ffmpeg_available", return_value=True),
+        ):
+            result = downloader.download(
+                "https://youtube.com/watch?v=test123abcd",
+                output_name="clip",
+                progress_callback=progress_callback,
+            )
+
+        assert result == temp_dir / "clip.wav"
+        assert progress_callback.call_args_list == [
+            ((25.0, "Downloading..."), {}),
+            ((100, "Converting..."), {}),
+        ]
+
+    def test_uses_provided_video_info_without_refetching(
+        self,
+        downloader: YouTubeDownloader,
+        temp_dir: Path,
+    ) -> None:
+        """Should use pre-fetched video_info instead of calling get_video_info again."""
+        mock_yt_dlp = MagicMock()
+        mock_ydl = MagicMock()
+        mock_yt_dlp.YoutubeDL.return_value.__enter__.return_value = mock_ydl
+        mock_yt_dlp.YoutubeDL.return_value.__exit__.return_value = False
+
+        def mock_download(_urls: list) -> None:
+            (temp_dir / ".Pre_Fetched_Title_temp.wav").touch()
+
+        mock_ydl.download.side_effect = mock_download
+
+        with (
+            patch.dict("sys.modules", {"yt_dlp": mock_yt_dlp}),
+            patch("muc.downloader.check_ffmpeg_available", return_value=True),
+            patch.object(downloader, "get_video_info") as mock_get_info,
+        ):
+            result = downloader.download(
+                "https://youtube.com/watch?v=test123abcd",
+                video_info={"id": "test123abcd", "title": "Pre Fetched Title"},
+            )
+
+        mock_get_info.assert_not_called()
+        assert result == temp_dir / "Pre_Fetched_Title.wav"

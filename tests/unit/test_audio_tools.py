@@ -191,6 +191,38 @@ class TestAudioTrimmerTrim:
         ):
             trimmer.trim(input_file, start=3.0, end=1.0)
 
+    def test_raises_on_negative_start(self, temp_dir: Path) -> None:
+        """Should raise ValueError when start time is negative."""
+        trimmer = AudioTrimmer()
+        input_file = temp_dir / "input.wav"
+        input_file.touch()
+
+        with pytest.raises(ValueError, match="Start time cannot be negative"):
+            trimmer.trim(input_file, start=-1.0)
+
+    def test_raises_on_negative_end(self, temp_dir: Path) -> None:
+        """Should raise ValueError when end time is negative."""
+        trimmer = AudioTrimmer()
+        input_file = temp_dir / "input.wav"
+        input_file.touch()
+
+        with pytest.raises(ValueError, match="End time cannot be negative"):
+            trimmer.trim(input_file, start=0, end=-0.5)
+
+    def test_treats_zero_end_as_zero_not_none(self, temp_dir: Path, mock_audio_data: tuple[np.ndarray, int]) -> None:
+        """Should not treat end=0 as None (end of file)."""
+        trimmer = AudioTrimmer()
+        input_file = temp_dir / "input.wav"
+        input_file.touch()
+
+        data, samplerate = mock_audio_data
+
+        with (
+            patch("muc.audio_tools.sf.read", return_value=(data, samplerate)),
+            pytest.raises(ValueError, match="Start time must be before end time"),
+        ):
+            trimmer.trim(input_file, start=0, end=0.0)
+
     def test_applies_fade_in(self, temp_dir: Path, mock_audio_data: tuple[np.ndarray, int]) -> None:
         """Should apply fade in effect."""
         trimmer = AudioTrimmer()
@@ -284,6 +316,34 @@ class TestAudioNormalizerAnalyze:
 
         assert result["peak"] == 0.0
         assert result["peak_db"] == float("-inf")
+
+    def test_analyzes_panned_stereo_audio(self, temp_dir: Path) -> None:
+        """Should report true channel peak and RMS for panned stereo audio."""
+        test_file = temp_dir / "panned.wav"
+        test_file.touch()
+
+        data = np.array([[0.8, 0.0], [0.8, 0.0]], dtype=np.float32)
+        samplerate = 44100
+
+        with patch("muc.audio_tools.sf.read", return_value=(data, samplerate)):
+            result = AudioNormalizer.analyze(test_file)
+
+        assert result["peak"] == pytest.approx(0.8)
+        assert result["rms"] == pytest.approx(np.sqrt(0.32))
+
+    def test_analyzes_antiphase_stereo_audio(self, temp_dir: Path) -> None:
+        """Should not cancel out-of-phase stereo channels during analysis."""
+        test_file = temp_dir / "antiphase.wav"
+        test_file.touch()
+
+        data = np.array([[0.8, -0.8], [-0.8, 0.8]], dtype=np.float32)
+        samplerate = 44100
+
+        with patch("muc.audio_tools.sf.read", return_value=(data, samplerate)):
+            result = AudioNormalizer.analyze(test_file)
+
+        assert result["peak"] == pytest.approx(0.8)
+        assert result["rms"] == pytest.approx(0.8)
 
 
 class TestAudioNormalizerNormalize:
@@ -406,6 +466,46 @@ class TestAudioNormalizerNormalize:
         # Ensure all values are clipped to [-1, 1]
         assert np.all(written_data >= -1.0)
         assert np.all(written_data <= 1.0)
+
+    def test_normalizes_panned_stereo_peak(self, temp_dir: Path) -> None:
+        """Should normalize panned stereo based on true channel peak."""
+        normalizer = AudioNormalizer()
+        input_file = temp_dir / "panned.wav"
+        input_file.touch()
+
+        data = np.array([[0.8, 0.0], [0.8, 0.0]], dtype=np.float32)
+        samplerate = 44100
+
+        with (
+            patch("muc.audio_tools.sf.read", return_value=(data, samplerate)),
+            patch("muc.audio_tools.sf.write") as mock_write,
+        ):
+            normalizer.normalize(input_file, target_db=0.0, mode="peak")
+
+        written_data = mock_write.call_args[0][1]
+        assert np.max(np.abs(written_data)) == pytest.approx(1.0)
+        assert written_data[0, 0] == pytest.approx(1.0)
+        assert written_data[0, 1] == pytest.approx(0.0)
+
+    @pytest.mark.parametrize("mode", ["peak", "rms"])
+    def test_normalizes_antiphase_stereo(self, temp_dir: Path, mode: str) -> None:
+        """Should normalize out-of-phase stereo without treating it as silent."""
+        normalizer = AudioNormalizer()
+        input_file = temp_dir / "antiphase.wav"
+        input_file.touch()
+
+        data = np.array([[0.8, -0.8], [-0.8, 0.8]], dtype=np.float32)
+        samplerate = 44100
+
+        with (
+            patch("muc.audio_tools.sf.read", return_value=(data, samplerate)),
+            patch("muc.audio_tools.sf.write") as mock_write,
+        ):
+            normalizer.normalize(input_file, target_db=0.0, mode=mode)
+
+        written_data = mock_write.call_args[0][1]
+        assert written_data[0, 0] == pytest.approx(1.0)
+        assert written_data[0, 1] == pytest.approx(-1.0)
 
 
 class TestAudioNormalizerNormalizeBatch:

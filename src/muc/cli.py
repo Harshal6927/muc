@@ -1482,6 +1482,7 @@ def download(url: str, name: str | None, start: str | None, end: str | None, aud
             end_time=end,
             audio_format=audio_format,
             progress_callback=update_progress,
+            video_info=info,
         )
 
     if result:

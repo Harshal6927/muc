@@ -39,7 +39,7 @@ class TestSupportedFormats:
         assert ".mp3" in SUPPORTED_FORMATS
         assert ".ogg" in SUPPORTED_FORMATS
         assert ".flac" in SUPPORTED_FORMATS
-        assert ".m4a" in SUPPORTED_FORMATS
+        assert ".m4a" not in SUPPORTED_FORMATS
 
     def test_formats_are_lowercase(self) -> None:
         """All formats should be lowercase."""
@@ -75,6 +75,16 @@ class TestValidateAudioFile:
 
         assert ".xyz" in exc_info.value.message
         assert ".wav" in exc_info.value.suggestion  # Suggests valid formats
+
+    def test_m4a_format_rejected_as_unsupported(self, temp_dir: Path) -> None:
+        """Should reject .m4a files as unsupported."""
+        m4a_file = temp_dir / "test.m4a"
+        m4a_file.touch()
+
+        with pytest.raises(AudioFileUnsupportedError) as exc_info:
+            validate_audio_file(m4a_file)
+
+        assert ".m4a" in exc_info.value.message
 
     def test_corrupted_file(self, temp_dir: Path) -> None:
         """Should raise AudioFileCorruptedError for unreadable files."""

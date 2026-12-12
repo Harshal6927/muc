@@ -25,7 +25,7 @@ from muc.exceptions import (
     DeviceNotFoundError,
 )
 from muc.logging_config import get_logger
-from muc.validators import validate_device
+from muc.validators import DeviceInfo, validate_device
 
 logger = get_logger(__name__)
 
@@ -50,16 +50,27 @@ class AudioManager:
 
         """
         self.console = console or Console()
-        self.current_stream = None
         self.output_device_id: int | None = None
+        self._device_info: DeviceInfo | None = None
         self.volume: float = 1.0
 
         # Caching setup
         self.cache_enabled = cache_enabled
-        cache_size = (cache_size_mb or self.DEFAULT_CACHE_SIZE_MB) * 1024 * 1024
+        resolved_cache_size_mb = cache_size_mb if cache_size_mb is not None else self.DEFAULT_CACHE_SIZE_MB
+        cache_size = resolved_cache_size_mb * 1024 * 1024
         self._cache = LRUAudioCache(max_size_bytes=cache_size)
 
         logger.debug(f"AudioManager initialized (cache_enabled={cache_enabled})")
+
+    @property
+    def device_info(self) -> DeviceInfo | None:
+        """Get cached device information for the currently selected output device.
+
+        Returns:
+            Cached DeviceInfo if an output device has been validated, None otherwise.
+
+        """
+        return self._device_info
 
     def list_devices(self):  # noqa: ANN201
         """List all available audio devices.
@@ -77,13 +88,12 @@ class AudioManager:
             The device ID if found, None otherwise.
 
         """
-        devices = self.list_devices()
+        devices: Any = self.list_devices()
         keywords = ["cable", "virtual", "vb-audio", "voicemeeter"]
 
-        for idx in range(len(devices)):
-            device = sd.query_devices(idx)
-            device_name = str(device["name"]).lower()  # pyright: ignore[reportArgumentType, reportCallIssue]
-            if any(keyword in device_name for keyword in keywords) and device["max_output_channels"] > 0:  # pyright: ignore[reportArgumentType, reportCallIssue]
+        for idx, device in enumerate(devices):
+            device_name = str(device["name"]).lower()
+            if any(keyword in device_name for keyword in keywords) and int(device["max_output_channels"]) > 0:
                 return idx
         return None
 
@@ -100,16 +110,15 @@ class AudioManager:
         table.add_column("Outputs", justify="center", width=8)
         table.add_column("Status", justify="center", width=10)
 
-        devices = self.list_devices()
-        for idx in range(len(devices)):
-            device = sd.query_devices(idx)
+        devices: Any = self.list_devices()
+        for idx, device in enumerate(devices):
             status = "[green]SELECTED[/green]" if self.output_device_id == idx else ""
 
             table.add_row(
                 str(idx),
-                str(device["name"]),  # pyright: ignore[reportArgumentType, reportCallIssue]
-                str(device["max_input_channels"]),  # pyright: ignore[reportArgumentType, reportCallIssue]
-                str(device["max_output_channels"]),  # pyright: ignore[reportArgumentType, reportCallIssue]
+                str(device["name"]),
+                str(device["max_input_channels"]),
+                str(device["max_output_channels"]),
                 status,
             )
 
@@ -127,7 +136,10 @@ class AudioManager:
         """
         try:
             device_info = validate_device(device_id)
+            if self._device_info is not None and self._device_info.output_channels != device_info.output_channels:
+                self._cache.clear()
             self.output_device_id = device_id
+            self._device_info = device_info
         except DeviceNotFoundError as e:
             logger.warning(f"Device not found: {e}")
             self.console.print(f"[red]✗[/red] {e.message}")
@@ -176,7 +188,7 @@ class AudioManager:
             # If we still don't have enough channels (e.g. 2 -> 5), pad with silence
             current_channels = data.shape[1]
             if current_channels < max_channels:
-                padding = np.zeros((data.shape[0], max_channels - current_channels))
+                padding = np.zeros((data.shape[0], max_channels - current_channels), dtype=data.dtype)
                 data = np.hstack((data, padding))
 
         elif data.shape[1] > max_channels:
@@ -184,6 +196,36 @@ class AudioManager:
             data = data[:, :max_channels]
 
         return data
+
+    def _read_audio_file(self, audio_file: Path) -> tuple[np.ndarray, int] | None:
+        """Read an audio file as a 2D float32 numpy array.
+
+        Args:
+            audio_file: Path to the audio file
+
+        Returns:
+            Tuple of (data, samplerate) or None if reading failed
+
+        """
+        try:
+            data, samplerate = sf.read(str(audio_file), dtype="float32", always_2d=True)  # pyright: ignore[reportGeneralTypeIssues]
+        except sf.LibsndfileError as e:
+            logger.exception("Failed to read audio file")
+            error = AudioFileCorruptedError(
+                f"Cannot read audio file: {audio_file.name}",
+                details={"path": str(audio_file), "error": str(e)},
+            )
+            self.console.print(f"[red]✗[/red] {error.message}")
+            self.console.print(f"[dim]💡 {error.suggestion}[/dim]")
+            return None
+
+        if not isinstance(data, np.ndarray):
+            data = np.asarray(data, dtype=np.float32)
+        if data.ndim == 1:
+            data = data.reshape(-1, 1)
+        if data.dtype != np.float32:
+            data = data.astype(np.float32, copy=False)
+        return data, samplerate
 
     def _load_and_prepare_audio(
         self,
@@ -200,71 +242,83 @@ class AudioManager:
             Tuple of (data, samplerate) or None if loading failed
 
         """
-        cache_key = str(audio_file)
+        if self._device_info is None or self._device_info.id != self.output_device_id:
+            if self.output_device_id is None:
+                logger.warning("No output device selected")
+                return None
+            self._device_info = validate_device(self.output_device_id)
+        max_channels = self._device_info.output_channels
 
-        # Try cache first
+        cache_key = str(audio_file)
+        from_cache = False
+
         if self.cache_enabled:
             cached = self._cache.get(cache_key)
             if cached:
-                data = cached.data.copy()  # Copy to avoid modifying cached data
+                data = cached.data
                 samplerate = cached.samplerate
+                from_cache = True
                 logger.debug(f"Cache hit for {audio_file.name}")
-            else:
-                # Load from disk and cache
-                try:
-                    data, samplerate = sf.read(str(audio_file))  # pyright: ignore[reportGeneralTypeIssues]
-                except sf.LibsndfileError as e:
-                    logger.exception("Failed to read audio file")
-                    error = AudioFileCorruptedError(
-                        f"Cannot read audio file: {audio_file.name}",
-                        details={"path": str(audio_file), "error": str(e)},
-                    )
-                    self.console.print(f"[red]✗[/red] {error.message}")
-                    self.console.print(f"[dim]💡 {error.suggestion}[/dim]")
-                    return None
 
-                # Cache the loaded audio (store original data)
+                if data.ndim == 1:
+                    data = data.reshape(-1, 1)
+                if data.dtype != np.float32:
+                    data = data.astype(np.float32, copy=False)
+
+                if data.shape[1] != max_channels:
+                    data = self._adjust_channels(data, max_channels)
+                    self._cache.put(
+                        cache_key,
+                        CachedAudio(
+                            data=data,
+                            samplerate=samplerate,
+                            size_bytes=data.nbytes,
+                            path=audio_file,
+                        ),
+                    )
+            else:
+                loaded = self._read_audio_file(audio_file)
+                if loaded is None:
+                    return None
+                data, samplerate = loaded
+
+                logger.debug(
+                    f"Audio info: duration={len(data) / samplerate:.2f}s, rate={samplerate}, channels={data.shape[1]}",
+                )
+                data = self._adjust_channels(data, max_channels)
+
                 cached_audio = CachedAudio(
-                    data=data.copy() if isinstance(data, np.ndarray) else np.array(data),
+                    data=data,
                     samplerate=samplerate,
-                    size_bytes=data.nbytes if isinstance(data, np.ndarray) else 0,
+                    size_bytes=data.nbytes,
                     path=audio_file,
                 )
-                self._cache.put(cache_key, cached_audio)
-                logger.debug(f"Cached {audio_file.name}")
+                if self._cache.put(cache_key, cached_audio):
+                    from_cache = True
+                    logger.debug(f"Cached {audio_file.name}")
         else:
-            # Load without caching
-            try:
-                data, samplerate = sf.read(str(audio_file))  # pyright: ignore[reportGeneralTypeIssues]
-
-            except sf.LibsndfileError as e:
-                logger.exception("Failed to read audio file")
-                error = AudioFileCorruptedError(
-                    f"Cannot read audio file: {audio_file.name}",
-                    details={"path": str(audio_file), "error": str(e)},
-                )
-                self.console.print(f"[red]✗[/red] {error.message}")
-                self.console.print(f"[dim]💡 {error.suggestion}[/dim]")
+            loaded = self._read_audio_file(audio_file)
+            if loaded is None:
                 return None
+            data, samplerate = loaded
 
-        # Ensure data is in the correct format
-        if len(data.shape) == 1:
-            data = data.reshape(-1, 1)
+            logger.debug(
+                f"Audio info: duration={len(data) / samplerate:.2f}s, rate={samplerate}, channels={data.shape[1]}",
+            )
+            data = self._adjust_channels(data, max_channels)
 
-        # Get device info to match channels
-        device_info = sd.query_devices(self.output_device_id)
-        max_channels = device_info["max_output_channels"]  # pyright: ignore[reportCallIssue, reportArgumentType]
+        # Apply combined volume scaling: global x sound-specific (never mutate cached buffer)
+        final_volume = np.float32(self.volume * sound_volume)
+        if final_volume != 1.0:
+            data = data * final_volume
+            np.clip(data, -1.0, 1.0, out=data)
+        elif from_cache:
+            data = np.clip(data, -1.0, 1.0)
+        else:
+            np.clip(data, -1.0, 1.0, out=data)
 
-        logger.debug(
-            f"Audio info: duration={len(data) / samplerate:.2f}s, rate={samplerate}, channels={data.shape[1]}",
-        )
-
-        # Adjust channels if needed
-        data = self._adjust_channels(data, max_channels)
-
-        # Apply combined volume scaling: global x sound-specific
-        final_volume = self.volume * sound_volume
-        data *= final_volume
+        if data.dtype != np.float32:
+            data = data.astype(np.float32, copy=False)
 
         return data, samplerate
 
@@ -301,13 +355,14 @@ class AudioManager:
             return False
 
         # Verify device is still available before playback
-        try:
-            validate_device(self.output_device_id)
-        except (DeviceNotFoundError, DeviceNoOutputError) as e:
-            logger.exception("Device validation failed")
-            self.console.print(f"[red]✗[/red] {e.message}")
-            self.console.print(f"[dim]💡 {e.suggestion}[/dim]")
-            return False
+        if self._device_info is None or self._device_info.id != self.output_device_id:
+            try:
+                self._device_info = validate_device(self.output_device_id)
+            except (DeviceNotFoundError, DeviceNoOutputError) as e:
+                logger.exception("Device validation failed")
+                self.console.print(f"[red]✗[/red] {e.message}")
+                self.console.print(f"[dim]💡 {e.suggestion}[/dim]")
+                return False
 
         # Stop any currently playing audio
         self.stop_audio()
@@ -336,6 +391,7 @@ class AudioManager:
                     time.sleep(0.1)
 
         except sd.PortAudioError as e:
+            self._device_info = None
             # Device disconnection or error during playback
             if "device" in str(e).lower() or "stream" in str(e).lower():
                 logger.exception("Device error during playback")

@@ -36,7 +36,11 @@ class CachedAudio:
             CachedAudio instance with loaded data
 
         """
-        data, samplerate = sf.read(str(path), dtype="float32")  # pyright: ignore[reportGeneralTypeIssues]
+        data, samplerate = sf.read(str(path), dtype="float32", always_2d=True)  # pyright: ignore[reportGeneralTypeIssues]
+        if data.ndim == 1:
+            data = data.reshape(-1, 1)
+        if data.dtype != np.float32:
+            data = data.astype(np.float32, copy=False)
         size_bytes = data.nbytes
         return cls(
             data=data,
@@ -58,7 +62,7 @@ class LRUAudioCache:
             max_size_bytes: Maximum cache size in bytes (default: 100 MB)
 
         """
-        self.max_size_bytes = max_size_bytes or self.DEFAULT_MAX_SIZE
+        self.max_size_bytes = max_size_bytes if max_size_bytes is not None else self.DEFAULT_MAX_SIZE
         self._cache: OrderedDict[str, CachedAudio] = OrderedDict()
         self._lock = Lock()
         self._current_size = 0
@@ -90,14 +94,21 @@ class LRUAudioCache:
             logger.debug(f"Cache miss: {key}")
             return None
 
-    def put(self, key: str, audio: CachedAudio) -> None:
+    def put(self, key: str, audio: CachedAudio) -> bool:
         """Add audio to cache, evicting old entries if needed.
 
         Args:
             key: Cache key (usually file path as string)
             audio: CachedAudio instance to cache
 
+        Returns:
+            True if cached, False if audio exceeds max cache size
+
         """
+        if audio.size_bytes > self.max_size_bytes:
+            logger.debug(f"Skipping cache for oversized audio ({audio.size_bytes} > {self.max_size_bytes}): {key}")
+            return False
+
         with self._lock:
             # If already in cache, update and move to end
             if key in self._cache:
@@ -113,6 +124,7 @@ class LRUAudioCache:
             self._cache[key] = audio
             self._current_size += audio.size_bytes
             logger.debug(f"Cached: {key} ({audio.size_bytes / 1024:.1f} KB)")
+            return True
 
     def _evict_one(self) -> None:
         """Evict the least recently used entry."""
@@ -134,11 +146,11 @@ class LRUAudioCache:
         loaded = 0
         for path in paths:
             key = str(path)
-            if key not in self._cache:
+            if not self.contains(key):
                 try:
                     audio = CachedAudio.from_file(path)
-                    self.put(key, audio)
-                    loaded += 1
+                    if self.put(key, audio):
+                        loaded += 1
                 except Exception as e:  # noqa: BLE001
                     logger.warning(f"Failed to preload {path}: {e}")
         logger.info(f"Preloaded {loaded} sounds into cache")

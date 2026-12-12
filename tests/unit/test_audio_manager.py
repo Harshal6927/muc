@@ -6,9 +6,12 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import numpy as np
+import sounddevice as sd
 from rich.console import Console
 
 from muc.audio_manager import AudioManager
+from muc.cache import CachedAudio
+from muc.validators import DeviceInfo
 
 
 class TestAudioManagerDevices:
@@ -68,6 +71,20 @@ class TestAudioManagerDevices:
             cable_id = manager.find_virtual_cable()
 
             assert cable_id == 1
+
+    def test_find_virtual_cable_queries_devices_once(self, console: Console, mock_sounddevice: MagicMock) -> None:
+        """Should iterate devices directly without per-index query_devices calls."""
+        with patch("muc.audio_manager.sd", mock_sounddevice):
+            manager = AudioManager(console)
+            cable_id = manager.find_virtual_cable()
+
+            assert cable_id == 2
+            mock_sounddevice.query_devices.assert_called_once_with()
+
+    def test_init_zero_cache_size_mb(self, console: Console) -> None:
+        """Should preserve explicit zero cache size instead of falling back to default."""
+        manager = AudioManager(console, cache_size_mb=0)
+        assert manager._cache.max_size_bytes == 0
 
 
 class TestAudioManagerSetOutputDevice:
@@ -129,6 +146,40 @@ class TestAudioManagerSetOutputDevice:
 
             assert result is False
             assert manager.output_device_id is None
+
+    def test_set_output_device_caches_device_info_and_clears_on_channel_change(
+        self,
+        console: Console,
+        mock_sounddevice: MagicMock,
+        mock_device_validation: MagicMock,
+    ) -> None:
+        """Should cache DeviceInfo and clear audio cache when output channel count changes."""
+        with patch("muc.audio_manager.sd", mock_sounddevice):
+            manager = AudioManager(console)
+            assert manager.device_info is None
+
+            assert manager.set_output_device(0) is True  # 2 channels
+            assert manager.device_info == DeviceInfo(
+                id=0,
+                name="Speakers (Realtek)",
+                input_channels=0,
+                output_channels=2,
+                is_valid_output=True,
+            )
+
+            dummy = np.zeros((4, 2), dtype=np.float32)
+            manager._cache.put("sound.wav", CachedAudio(dummy, 44100, dummy.nbytes, Path("sound.wav")))
+            assert len(manager._cache) == 1
+
+            # Same channel count (2 channels) keeps cache
+            assert manager.set_output_device(4) is True
+            assert len(manager._cache) == 1
+
+            # Different channel count (8 channels) clears cache
+            assert manager.set_output_device(2) is True
+            assert manager.device_info is not None
+            assert manager.device_info.output_channels == 8
+            assert len(manager._cache) == 0
 
 
 class TestAudioManagerVolume:
@@ -229,6 +280,17 @@ class TestAudioManagerChannelAdjustment:
         np.testing.assert_array_almost_equal(result[:, 0], [0.1, 0.6])
         np.testing.assert_array_almost_equal(result[:, 1], [0.2, 0.5])
 
+    def test_upmix_odd_channels_preserves_float32(self, console: Console) -> None:
+        """Should preserve float32 dtype when padding silence channels."""
+        manager = AudioManager(console)
+        stereo_data = np.array([[0.5, 0.3], [0.2, 0.1]], dtype=np.float32)
+
+        result = manager._adjust_channels(stereo_data, 5)
+
+        assert result.shape == (2, 5)
+        assert result.dtype == np.float32
+        np.testing.assert_array_equal(result[:, 4], np.array([0.0, 0.0], dtype=np.float32))
+
 
 class TestAudioManagerPlayback:
     """Tests for audio playback functionality."""
@@ -299,6 +361,150 @@ class TestAudioManagerPlayback:
             # Volume 0.5 should scale down the data
             assert np.max(played_data) <= 0.5
 
+    def test_load_and_prepare_audio_preserves_float32(
+        self,
+        console: Console,
+        mock_sounddevice: MagicMock,
+        mock_soundfile: MagicMock,
+        mock_device_validation: MagicMock,
+        temp_sounds_dir: Path,
+    ) -> None:
+        """Should request float32 2D audio and preserve float32 across cache miss and hit."""
+        with patch("muc.audio_manager.sd", mock_sounddevice), patch("muc.audio_manager.sf", mock_soundfile):
+            mono_data = np.array([[0.25], [-0.5], [0.75]], dtype=np.float32)
+            mock_soundfile.read.return_value = (mono_data, 44100)
+
+            manager = AudioManager(console)
+            manager.set_output_device(0)  # 2 channels
+            audio_file = temp_sounds_dir / "sound1.wav"
+
+            # Cache miss
+            prepared_miss = manager._load_and_prepare_audio(audio_file, 1.0)
+            assert prepared_miss is not None
+            data_miss, rate_miss = prepared_miss
+            assert rate_miss == 44100
+            assert data_miss.shape == (3, 2)
+            assert data_miss.dtype == np.float32
+            mock_soundfile.read.assert_called_once_with(str(audio_file), dtype="float32", always_2d=True)
+
+            # Cache hit
+            prepared_hit = manager._load_and_prepare_audio(audio_file, 0.5)
+            assert prepared_hit is not None
+            data_hit, rate_hit = prepared_hit
+            assert rate_hit == 44100
+            assert data_hit.shape == (3, 2)
+            assert data_hit.dtype == np.float32
+            assert mock_soundfile.read.call_count == 1
+
+    def test_play_audio_clips_and_preserves_cached_buffer(
+        self,
+        console: Console,
+        mock_sounddevice: MagicMock,
+        mock_soundfile: MagicMock,
+        mock_device_validation: MagicMock,
+        temp_sounds_dir: Path,
+    ) -> None:
+        """Should clip scaled audio to [-1.0, 1.0] without mutating cached buffer."""
+        with patch("muc.audio_manager.sd", mock_sounddevice), patch("muc.audio_manager.sf", mock_soundfile):
+            original_data = np.full((8, 2), 0.8, dtype=np.float32)
+            mock_soundfile.read.return_value = (original_data, 44100)
+
+            manager = AudioManager(console)
+            manager.set_output_device(0)
+            manager.volume = 1.0
+            audio_file = temp_sounds_dir / "sound1.wav"
+
+            # First play boosts above 1.0 -> should clip to 1.0
+            assert manager.play_audio(audio_file, sound_volume=2.0) is True
+            played_boosted = mock_sounddevice.play.call_args[0][0]
+            assert played_boosted.dtype == np.float32
+            np.testing.assert_allclose(played_boosted, 1.0)
+
+            # Second play at half volume -> cached data must still be 0.8, producing 0.4
+            assert manager.play_audio(audio_file, sound_volume=0.5) is True
+            played_quiet = mock_sounddevice.play.call_args[0][0]
+            assert played_quiet.dtype == np.float32
+            np.testing.assert_allclose(played_quiet, 0.4)
+
+            # Third play at unity volume -> cached data must still be 0.8
+            assert manager.play_audio(audio_file, sound_volume=1.0) is True
+            played_unity = mock_sounddevice.play.call_args[0][0]
+            assert played_unity.dtype == np.float32
+            np.testing.assert_allclose(played_unity, 0.8)
+            assert mock_soundfile.read.call_count == 1
+
+    def test_play_audio_caches_device_info_and_resets_on_portaudio_error(
+        self,
+        console: Console,
+        mock_sounddevice: MagicMock,
+        mock_soundfile: MagicMock,
+        temp_sounds_dir: Path,
+    ) -> None:
+        """Should avoid redundant device queries and reset cached DeviceInfo on PortAudioError."""
+        device_info = DeviceInfo(
+            id=0,
+            name="Speakers (Realtek)",
+            input_channels=0,
+            output_channels=2,
+            is_valid_output=True,
+        )
+        with (
+            patch("muc.audio_manager.sd", mock_sounddevice),
+            patch("muc.audio_manager.sf", mock_soundfile),
+            patch("muc.audio_manager.validate_device", return_value=device_info) as mock_validate,
+        ):
+            mock_sounddevice.PortAudioError = sd.PortAudioError
+            manager = AudioManager(console)
+            audio_file = temp_sounds_dir / "sound1.wav"
+
+            assert manager.set_output_device(0) is True
+            assert mock_validate.call_count == 1
+
+            # Subsequent play_audio calls reuse cached DeviceInfo without querying PortAudio
+            assert manager.play_audio(audio_file) is True
+            assert manager.play_audio(audio_file) is True
+            assert mock_validate.call_count == 1
+            assert mock_sounddevice.query_devices.call_count == 0
+
+            # PortAudioError resets cached DeviceInfo so next play re-validates
+            mock_sounddevice.play.side_effect = sd.PortAudioError("Device disconnected")
+            assert manager.play_audio(audio_file) is False
+            assert manager.device_info is None
+
+            mock_sounddevice.play.side_effect = None
+            assert manager.play_audio(audio_file) is True
+            assert mock_validate.call_count == 2
+            assert manager.device_info == device_info
+
+    def test_play_audio_validates_when_output_device_id_set_directly(
+        self,
+        console: Console,
+        mock_sounddevice: MagicMock,
+        mock_soundfile: MagicMock,
+        temp_sounds_dir: Path,
+    ) -> None:
+        """Should validate once if output_device_id was set directly without set_output_device."""
+        device_info = DeviceInfo(
+            id=0,
+            name="Speakers (Realtek)",
+            input_channels=0,
+            output_channels=2,
+            is_valid_output=True,
+        )
+        with (
+            patch("muc.audio_manager.sd", mock_sounddevice),
+            patch("muc.audio_manager.sf", mock_soundfile),
+            patch("muc.audio_manager.validate_device", return_value=device_info) as mock_validate,
+        ):
+            manager = AudioManager(console)
+            manager.output_device_id = 0
+            audio_file = temp_sounds_dir / "sound1.wav"
+
+            assert manager.play_audio(audio_file) is True
+            assert manager.play_audio(audio_file) is True
+            assert mock_validate.call_count == 1
+            assert manager.device_info == device_info
+
     def test_stop_audio(self, console: Console, mock_sounddevice: MagicMock) -> None:
         """Should stop audio playback."""
         with patch("muc.audio_manager.sd", mock_sounddevice):
@@ -330,6 +536,14 @@ class TestAudioManagerPrintDevices:
 
             output = console.export_text()
             assert "SELECTED" in output
+
+    def test_print_devices_queries_devices_once(self, console: Console, mock_sounddevice: MagicMock) -> None:
+        """Should iterate devices directly without per-index query_devices calls."""
+        with patch("muc.audio_manager.sd", mock_sounddevice):
+            manager = AudioManager(console)
+            manager.print_devices()
+
+            mock_sounddevice.query_devices.assert_called_once_with()
 
 
 class TestAudioManagerIsPlaying:

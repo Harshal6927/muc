@@ -93,13 +93,13 @@ class TestSoundboardScanning:
         assert "sound1" in soundboard.sounds
         assert soundboard.sounds["sound1"] == temp_sounds_dir / "sound1.wav"
 
-    def test_supports_m4a_format(self, console: Console, temp_sounds_dir: Path, mock_audio_manager: MagicMock) -> None:
-        """Should support .m4a audio format."""
+    def test_ignores_m4a_format(self, console: Console, temp_sounds_dir: Path, mock_audio_manager: MagicMock) -> None:
+        """Should ignore unsupported .m4a audio format."""
         (temp_sounds_dir / "music.m4a").touch()
 
         soundboard = Soundboard(mock_audio_manager, temp_sounds_dir, console)
 
-        assert "music" in soundboard.sounds
+        assert "music" not in soundboard.sounds
 
 
 class TestSoundboardHotkeys:

@@ -99,6 +99,11 @@ class AudioTrimmer:
             ValueError: If time range is invalid
 
         """
+        if start < 0:
+            raise ValueError("Start time cannot be negative")
+        if end is not None and end < 0:
+            raise ValueError("End time cannot be negative")
+
         # Load audio
         data, samplerate = sf.read(str(input_path))
 
@@ -108,7 +113,7 @@ class AudioTrimmer:
 
         # Calculate sample indices
         start_sample = int(start * samplerate)
-        end_sample = int(end * samplerate) if end else total_samples
+        end_sample = int(end * samplerate) if end is not None else total_samples
 
         # Validate
         if start_sample >= total_samples:
@@ -164,15 +169,12 @@ class AudioNormalizer:
         """
         data, samplerate = sf.read(str(audio_path))
 
-        # Convert to mono for analysis
-        mono = np.mean(data, axis=1) if len(data.shape) == 2 else data
-
-        # Calculate peak
-        peak = np.max(np.abs(mono))
+        # Calculate peak across all samples and channels directly
+        peak = np.max(np.abs(data))
         peak_db = 20 * np.log10(peak) if peak > 0 else -np.inf
 
-        # Calculate RMS
-        rms = np.sqrt(np.mean(mono**2))
+        # Calculate RMS across all samples and channels directly
+        rms = np.sqrt(np.mean(data**2))
         rms_db = 20 * np.log10(rms) if rms > 0 else -np.inf
 
         return {
@@ -212,10 +214,8 @@ class AudioNormalizer:
         """
         data, samplerate = sf.read(str(input_path))
 
-        # Calculate current level
-        mono = np.mean(data, axis=1) if len(data.shape) == 2 else data
-
-        current = np.max(np.abs(mono)) if mode == "peak" else np.sqrt(np.mean(mono**2))
+        # Calculate current level across all samples and channels directly
+        current = np.max(np.abs(data)) if mode == "peak" else np.sqrt(np.mean(data**2))
 
         if current == 0:
             raise ValueError("Audio file is silent")

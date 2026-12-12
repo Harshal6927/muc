@@ -117,6 +117,7 @@ class YouTubeDownloader:
         audio_format: str = "wav",
         audio_quality: str = "192",
         progress_callback: Callable[[float, str], None] | None = None,
+        video_info: dict | None = None,
     ) -> Path | None:
         """Download audio from YouTube.
 
@@ -128,6 +129,7 @@ class YouTubeDownloader:
             audio_format: Output format (wav, mp3, ogg)
             audio_quality: Audio quality (bitrate for mp3)
             progress_callback: Callback for progress updates (percent, status)
+            video_info: Optional pre-fetched video metadata dict
 
         Returns:
             Path to downloaded file, or None on failure
@@ -153,8 +155,9 @@ class YouTubeDownloader:
 
         # Get video info for default name
         if not output_name:
-            info = self.get_video_info(url)
-            output_name = self._sanitize_filename(info["title"]) if info else video_id
+            info = video_info if video_info is not None else self.get_video_info(url)
+            title = info.get("title") if info else None
+            output_name = self._sanitize_filename(title) if title else video_id
 
         # Ensure sounds directory exists
         self.sounds_dir.mkdir(parents=True, exist_ok=True)
@@ -191,8 +194,9 @@ class YouTubeDownloader:
         # Progress hook
         def progress_hook(d: dict) -> None:
             if d["status"] == "downloading":
-                if progress_callback and "downloaded_bytes" in d and "total_bytes" in d:
-                    percent = (d["downloaded_bytes"] / d["total_bytes"]) * 100
+                total = d.get("total_bytes") or d.get("total_bytes_estimate")
+                if progress_callback and "downloaded_bytes" in d and total:
+                    percent = (d["downloaded_bytes"] / total) * 100
                     progress_callback(percent, "Downloading...")
             elif d["status"] == "finished" and progress_callback:
                 progress_callback(100, "Converting...")
@@ -212,7 +216,7 @@ class YouTubeDownloader:
             # Find the output file (yt-dlp may have added extension)
             expected_temp = self.sounds_dir / f".{output_name}_temp.{audio_format}"
             if expected_temp.exists():
-                expected_temp.rename(output_path)
+                expected_temp.replace(output_path)
 
             # Clean up any temp files
             for temp_file in self.sounds_dir.glob(f".{output_name}_temp*"):

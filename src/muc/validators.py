@@ -22,7 +22,7 @@ from muc.logging_config import get_logger
 
 logger = get_logger(__name__)
 
-SUPPORTED_FORMATS = {".wav", ".mp3", ".ogg", ".flac", ".m4a"}
+SUPPORTED_FORMATS = {".wav", ".mp3", ".ogg", ".flac"}
 
 # Maximum recommended audio duration in seconds (5 minutes)
 MAX_AUDIO_DURATION = 300
@@ -172,9 +172,7 @@ def validate_device(device_id: int) -> DeviceInfo:
             details={"device_id": device_id, "max_id": len(devices) - 1},
         )
 
-    device = sd.query_devices(device_id)
-    # Type narrowing: when called with int, returns dict not DeviceList
-    device_dict: dict = device  # type: ignore[assignment]
+    device_dict: dict = devices[device_id]  # type: ignore[assignment]
     name = str(device_dict["name"])
     input_channels = int(device_dict["max_input_channels"])
     output_channels = int(device_dict["max_output_channels"])
