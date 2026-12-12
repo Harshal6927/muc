@@ -240,12 +240,13 @@ class TestSoundboardListener:
         soundboard.start_listening()
         mock_pynput.GlobalHotKeys.assert_called_once()
 
-    def test_stop_listening_stops_listener(self, soundboard: Soundboard) -> None:
+    def test_stop_listening_stops_listener(self, soundboard: Soundboard, mock_pynput: MagicMock) -> None:
         """Should stop listener when stop_listening is called."""
         soundboard.setup_default_hotkeys()
         soundboard.start_listening()
         soundboard.stop_listening()
 
+        mock_pynput.GlobalHotKeys.return_value.stop.assert_called_once()
         assert soundboard.listener is None
 
     def test_hotkey_handler_invokes_on_hotkey_play_only_on_success(
