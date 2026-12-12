@@ -3,7 +3,7 @@
 """Shared pytest fixtures for MUC tests."""
 
 import tempfile
-from collections.abc import Generator
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -12,9 +12,9 @@ import numpy as np
 import pytest
 from rich.console import Console
 
-from src.exceptions import DeviceNoOutputError, DeviceNotFoundError
-from src.logging_config import reset_logging
-from src.validators import AudioFileInfo, DeviceInfo
+from muc.exceptions import DeviceNoOutputError, DeviceNotFoundError
+from muc.logging_config import reset_logging
+from muc.validators import AudioFileInfo, DeviceInfo
 
 
 @pytest.fixture(autouse=True)
@@ -24,12 +24,12 @@ def isolate_muc_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
-    monkeypatch.setattr("src.logging_config.LOG_DIR", log_dir)
-    monkeypatch.setattr("src.logging_config.LOG_FILE", log_dir / "muc.log")
+    monkeypatch.setattr("muc.logging_config.LOG_DIR", log_dir)
+    monkeypatch.setattr("muc.logging_config.LOG_FILE", log_dir / "muc.log")
 
 
 @pytest.fixture(autouse=True)
-def reset_loguru() -> Generator[None]:
+def reset_loguru() -> Iterator[None]:
     """Reset loguru logging between tests to avoid handler conflicts."""
     yield
     reset_logging()
@@ -42,7 +42,7 @@ def console() -> Console:
 
 
 @pytest.fixture
-def temp_dir() -> Generator[Path]:
+def temp_dir() -> Iterator[Path]:
     """Create a temporary directory for test files."""
     with tempfile.TemporaryDirectory() as tmpdir:
         yield Path(tmpdir)
@@ -83,7 +83,7 @@ def temp_sounds_dir(temp_dir: Path) -> Path:
 
 
 @pytest.fixture
-def mock_audio_validation() -> Generator[None]:
+def mock_audio_validation() -> Iterator[None]:
     """Mock audio file validation to allow dummy files in tests."""
 
     def mock_validate(file_path: Path) -> AudioFileInfo:
@@ -98,12 +98,12 @@ def mock_audio_validation() -> Generator[None]:
             error=None,
         )
 
-    with patch("src.soundboard.validate_audio_file_safe", side_effect=mock_validate):
+    with patch("muc.soundboard.validate_audio_file_safe", side_effect=mock_validate):
         yield
 
 
 @pytest.fixture
-def mock_device_validation(mock_device_list: list[dict[str, int | str]]) -> Generator[None]:
+def mock_device_validation(mock_device_list: list[dict[str, int | str]]) -> Iterator[None]:
     """Mock device validation for audio manager tests."""
 
     def mock_validate(device_id: int) -> DeviceInfo:
@@ -136,7 +136,7 @@ def mock_device_validation(mock_device_list: list[dict[str, int | str]]) -> Gene
             is_valid_output=int(device["max_output_channels"]) > 0,
         )
 
-    with patch("src.audio_manager.validate_device", side_effect=mock_validate):
+    with patch("muc.audio_manager.validate_device", side_effect=mock_validate):
         yield
 
 
@@ -153,9 +153,9 @@ def mock_device_list() -> list[dict[str, int | str]]:
 
 
 @pytest.fixture
-def mock_sounddevice(mock_device_list: list[dict[str, int | str]]) -> Generator[MagicMock]:
+def mock_sounddevice(mock_device_list: list[dict[str, int | str]]) -> Iterator[MagicMock]:
     """Mock sounddevice module for testing without audio hardware."""
-    with patch("src.audio_manager.sd") as mock_sd:
+    with patch("muc.audio_manager.sd") as mock_sd:
         # Set up device query behavior
         def query_devices_handler(idx: int | None = None) -> Any:  # noqa: ANN401
             if idx is None:
@@ -174,9 +174,9 @@ def mock_sounddevice(mock_device_list: list[dict[str, int | str]]) -> Generator[
 
 
 @pytest.fixture
-def mock_soundfile() -> Generator[MagicMock]:
+def mock_soundfile() -> Iterator[MagicMock]:
     """Mock soundfile module for testing without actual audio files."""
-    with patch("src.audio_manager.sf") as mock_sf:
+    with patch("muc.audio_manager.sf") as mock_sf:
         # Return stereo audio data by default (1 second at 44100Hz)
         rng = np.random.default_rng()
         mock_sf.read.return_value = (
@@ -187,9 +187,9 @@ def mock_soundfile() -> Generator[MagicMock]:
 
 
 @pytest.fixture
-def mock_pynput() -> Generator[MagicMock]:
+def mock_pynput() -> Iterator[MagicMock]:
     """Mock pynput keyboard module for testing hotkey listeners."""
-    with patch("src.soundboard.keyboard") as mock_kb:
+    with patch("muc.soundboard.keyboard") as mock_kb:
         mock_listener = MagicMock()
         mock_kb.GlobalHotKeys.return_value = mock_listener
         yield mock_kb

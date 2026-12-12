@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-from src.cache import CachedAudio, LRUAudioCache
+from muc.cache import CachedAudio, LRUAudioCache
 
 
 class TestCachedAudio:
@@ -34,7 +34,7 @@ class TestCachedAudio:
         test_file = tmp_path / "test.wav"
         test_data = np.array([[0.1, 0.2], [0.3, 0.4]], dtype=np.float32)
 
-        with patch("src.cache.sf.read") as mock_read:
+        with patch("muc.cache.sf.read") as mock_read:
             mock_read.return_value = (test_data, 44100)
 
             cached = CachedAudio.from_file(test_file)
@@ -215,7 +215,7 @@ class TestLRUAudioCache:
 
         test_data = np.array([[0.1, 0.2]], dtype=np.float32)
 
-        with patch("src.cache.sf.read") as mock_read:
+        with patch("muc.cache.sf.read") as mock_read:
             mock_read.return_value = (test_data, 44100)
 
             loaded = cache.preload(files)
@@ -228,7 +228,7 @@ class TestLRUAudioCache:
         cache = LRUAudioCache()
         files = [tmp_path / "test.wav"]
 
-        with patch("src.cache.sf.read", side_effect=Exception("Read error")):
+        with patch("muc.cache.sf.read", side_effect=Exception("Read error")):
             loaded = cache.preload(files)
 
             assert loaded == 0

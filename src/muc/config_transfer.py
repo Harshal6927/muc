@@ -7,8 +7,8 @@ import zipfile
 from datetime import UTC, datetime
 from pathlib import Path
 
-from src.logging_config import get_logger
-from src.profile_manager import Profile, ProfileManager
+from muc.logging_config import get_logger
+from muc.profile_manager import Profile, ProfileManager
 
 logger = get_logger(__name__)
 

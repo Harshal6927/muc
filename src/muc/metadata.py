@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
-from .logging_config import get_logger
+from muc.logging_config import get_logger
 
 logger = get_logger(__name__)
 

@@ -2,20 +2,20 @@
 """Tests for sounds directories manager module."""
 
 import tempfile
-from collections.abc import Generator
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 from rich.console import Console
 
-from src.sounds_directories import SoundsDirectoryManager
+from muc.sounds_directories import SoundsDirectoryManager
 
 
 class TestSoundsDirectoryManager:
     """Test the SoundsDirectoryManager class."""
 
     @pytest.fixture
-    def temp_dir(self) -> Generator[Path]:
+    def temp_dir(self) -> Iterator[Path]:
         """Create a temporary directory.
 
         Yields:

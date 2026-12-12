@@ -10,7 +10,7 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
-from src.interactive_menu import InteractiveMenu
+from muc.interactive_menu import InteractiveMenu
 
 
 class TestInteractiveMenu:
@@ -88,7 +88,7 @@ class TestInteractiveMenu:
 
     def test_build_header_returns_panel(self, menu: InteractiveMenu) -> None:
         """Test that _build_header returns a Panel."""
-        with patch("src.interactive_menu.sd"):
+        with patch("muc.interactive_menu.sd"):
             panel = menu._build_header()
             assert isinstance(panel, Panel)
 
@@ -192,8 +192,8 @@ class TestInteractiveMenuSearch:
         audio_manager.output_device_id = 1
         return InteractiveMenu(console, soundboard, audio_manager)
 
-    @patch("src.interactive_menu.click")
-    @patch("src.interactive_menu.search_sounds")
+    @patch("muc.interactive_menu.click")
+    @patch("muc.interactive_menu.search_sounds")
     def test_search_with_no_results(
         self,
         mock_search: MagicMock,

@@ -6,8 +6,8 @@ from pathlib import Path
 from rich.console import Console
 from rich.table import Table
 
-from .logging_config import get_logger
-from .validators import SUPPORTED_FORMATS
+from muc.logging_config import get_logger
+from muc.validators import SUPPORTED_FORMATS
 
 logger = get_logger(__name__)
 

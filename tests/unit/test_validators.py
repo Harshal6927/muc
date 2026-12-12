@@ -8,7 +8,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from src.exceptions import (
+from muc.exceptions import (
     AudioFileCorruptedError,
     AudioFileNotFoundError,
     AudioFileUnsupportedError,
@@ -17,7 +17,7 @@ from src.exceptions import (
     DeviceNoOutputError,
     DeviceNotFoundError,
 )
-from src.validators import (
+from muc.validators import (
     SUPPORTED_FORMATS,
     AudioFileInfo,
     DeviceInfo,
@@ -97,7 +97,7 @@ class TestValidateAudioFile:
         mock_info.channels = 2
         mock_info.format = "WAV"
 
-        with patch("src.validators.sf.info", return_value=mock_info):
+        with patch("muc.validators.sf.info", return_value=mock_info):
             result = validate_audio_file(valid_file)
 
         assert isinstance(result, AudioFileInfo)
@@ -142,7 +142,7 @@ class TestValidateAudioFileSafe:
         mock_info.channels = 1
         mock_info.format = "WAV"
 
-        with patch("src.validators.sf.info", return_value=mock_info):
+        with patch("muc.validators.sf.info", return_value=mock_info):
             result = validate_audio_file_safe(valid_file)
 
         assert result.is_valid is True
@@ -154,7 +154,7 @@ class TestValidateDevice:
 
     def test_device_not_found_negative_id(self) -> None:
         """Should raise DeviceNotFoundError for negative device ID."""
-        with patch("src.validators.sd.query_devices", return_value=[]), pytest.raises(DeviceNotFoundError):
+        with patch("muc.validators.sd.query_devices", return_value=[]), pytest.raises(DeviceNotFoundError):
             validate_device(-1)
 
     def test_device_not_found_high_id(self) -> None:
@@ -163,7 +163,7 @@ class TestValidateDevice:
             {"name": "Device 1", "max_input_channels": 0, "max_output_channels": 2},
         ]
 
-        with patch("src.validators.sd.query_devices", return_value=mock_devices):
+        with patch("muc.validators.sd.query_devices", return_value=mock_devices):
             with pytest.raises(DeviceNotFoundError) as exc_info:
                 validate_device(10)
 
@@ -180,7 +180,7 @@ class TestValidateDevice:
                 return mock_devices
             return mock_devices[idx]
 
-        with patch("src.validators.sd.query_devices", side_effect=query_mock):
+        with patch("muc.validators.sd.query_devices", side_effect=query_mock):
             with pytest.raises(DeviceNoOutputError) as exc_info:
                 validate_device(0)
 
@@ -197,7 +197,7 @@ class TestValidateDevice:
                 return mock_devices
             return mock_devices[idx]
 
-        with patch("src.validators.sd.query_devices", side_effect=query_mock):
+        with patch("muc.validators.sd.query_devices", side_effect=query_mock):
             result = validate_device(0)
 
         assert isinstance(result, DeviceInfo)
@@ -212,7 +212,7 @@ class TestValidateDeviceSafe:
 
     def test_returns_none_for_invalid_device(self) -> None:
         """Should return None for invalid device."""
-        with patch("src.validators.sd.query_devices", return_value=[]):
+        with patch("muc.validators.sd.query_devices", return_value=[]):
             result = validate_device_safe(99)
             assert result is None
 
@@ -227,7 +227,7 @@ class TestValidateDeviceSafe:
                 return mock_devices
             return mock_devices[idx]
 
-        with patch("src.validators.sd.query_devices", side_effect=query_mock):
+        with patch("muc.validators.sd.query_devices", side_effect=query_mock):
             result = validate_device_safe(0)
 
         assert result is not None

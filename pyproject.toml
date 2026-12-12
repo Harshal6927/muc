@@ -11,7 +11,7 @@ dependencies = [
 description = "Play audio through your microphone in games using hotkeys"
 name = "muc"
 readme = "README.md"
-requires-python = ">=3.13"
+requires-python = ">=3.11"
 version = "0.5.1"
 
 [project.optional-dependencies]
@@ -30,14 +30,14 @@ dev = [
 ]
 
 [tool.hatch.build.targets.wheel]
-packages = ["src"]
+packages = ["src/muc"]
 
 [build-system]
 build-backend = "hatchling.build"
 requires = ["hatchling"]
 
 [project.scripts]
-muc = "src.cli:main"
+muc = "muc.cli:main"
 
 [tool.ruff]
 line-length = 120
@@ -78,7 +78,7 @@ testpaths = ["tests"]
 [tool.coverage.run]
 branch = true
 omit = ["tests/*", "*/__pycache__/*"]
-source = ["src"]
+source = ["src/muc"]
 
 [tool.coverage.report]
 exclude_lines = ["pragma: no cover", "if TYPE_CHECKING:", "raise NotImplementedError"]
@@ -86,9 +86,10 @@ fail_under = 65
 show_missing = true
 
 [tool.pyright]
-pythonVersion = "3.13"
+pythonVersion = "3.11"
 typeCheckingMode = "basic"
-include = ["src"]
+include = ["src/muc"]
+extraPaths = ["src"]
 
 [project.urls]
 Homepage = "https://github.com/harshal6927/muc"

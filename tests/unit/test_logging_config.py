@@ -5,7 +5,7 @@ import tempfile
 from pathlib import Path
 from unittest.mock import patch
 
-from src.logging_config import (
+from muc.logging_config import (
     LOG_DIR,
     LOG_FILE,
     get_logger,
@@ -39,8 +39,8 @@ class TestSetupLogging:
             test_log_file = test_log_dir / "muc.log"
 
             with (
-                patch("src.logging_config.LOG_DIR", test_log_dir),
-                patch("src.logging_config.LOG_FILE", test_log_file),
+                patch("muc.logging_config.LOG_DIR", test_log_dir),
+                patch("muc.logging_config.LOG_FILE", test_log_file),
             ):
                 reset_logging()  # Reset any previous state
                 setup_logging(debug=False, log_to_file=False)
@@ -56,8 +56,8 @@ class TestSetupLogging:
             test_log_file = test_log_dir / "muc.log"
 
             with (
-                patch("src.logging_config.LOG_DIR", test_log_dir),
-                patch("src.logging_config.LOG_FILE", test_log_file),
+                patch("muc.logging_config.LOG_DIR", test_log_dir),
+                patch("muc.logging_config.LOG_FILE", test_log_file),
             ):
                 # Call twice - should not raise
                 setup_logging(debug=False, log_to_file=False)
@@ -76,8 +76,8 @@ class TestInitLogging:
             test_log_file = test_log_dir / "muc.log"
 
             with (
-                patch("src.logging_config.LOG_DIR", test_log_dir),
-                patch("src.logging_config.LOG_FILE", test_log_file),
+                patch("muc.logging_config.LOG_DIR", test_log_dir),
+                patch("muc.logging_config.LOG_FILE", test_log_file),
             ):
                 init_logging(debug=False)
 
@@ -110,8 +110,8 @@ class TestResetLogging:
             test_log_file = test_log_dir / "muc.log"
 
             with (
-                patch("src.logging_config.LOG_DIR", test_log_dir),
-                patch("src.logging_config.LOG_FILE", test_log_file),
+                patch("muc.logging_config.LOG_DIR", test_log_dir),
+                patch("muc.logging_config.LOG_FILE", test_log_file),
             ):
                 reset_logging()
                 init_logging(debug=False)

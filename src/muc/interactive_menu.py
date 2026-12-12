@@ -11,12 +11,12 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
-from src.audio_manager import AudioManager
-from src.logging_config import get_logger
-from src.metadata import MetadataManager
-from src.profile_manager import ProfileManager
-from src.search import SearchResult, search_sounds
-from src.soundboard import Soundboard
+from muc.audio_manager import AudioManager
+from muc.logging_config import get_logger
+from muc.metadata import MetadataManager
+from muc.profile_manager import ProfileManager
+from muc.search import SearchResult, search_sounds
+from muc.soundboard import Soundboard
 
 logger = get_logger(__name__)
 

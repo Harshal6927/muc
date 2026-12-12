@@ -9,7 +9,7 @@ import pytest
 from rich.console import Console
 from rich.panel import Panel
 
-from src.status_display import StatusDisplay
+from muc.status_display import StatusDisplay
 
 
 class TestStatusDisplay:
@@ -104,7 +104,7 @@ class TestStatusDisplay:
         # Panel should be built without errors
         assert panel is not None
 
-    @patch("src.status_display.Live")
+    @patch("muc.status_display.Live")
     def test_start_stop(
         self,
         mock_live_class: MagicMock,

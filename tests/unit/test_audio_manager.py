@@ -8,7 +8,7 @@ from unittest.mock import MagicMock, patch
 import numpy as np
 from rich.console import Console
 
-from src.audio_manager import AudioManager
+from muc.audio_manager import AudioManager
 
 
 class TestAudioManagerDevices:
@@ -16,7 +16,7 @@ class TestAudioManagerDevices:
 
     def test_list_devices_returns_all_devices(self, console: Console, mock_sounddevice: MagicMock) -> None:
         """Should return list of all audio devices."""
-        with patch("src.audio_manager.sd", mock_sounddevice):
+        with patch("muc.audio_manager.sd", mock_sounddevice):
             manager = AudioManager(console)
             devices = manager.list_devices()
 
@@ -25,7 +25,7 @@ class TestAudioManagerDevices:
 
     def test_find_virtual_cable_found(self, console: Console, mock_sounddevice: MagicMock) -> None:
         """Should find VB-Cable device when present."""
-        with patch("src.audio_manager.sd", mock_sounddevice):
+        with patch("muc.audio_manager.sd", mock_sounddevice):
             manager = AudioManager(console)
             cable_id = manager.find_virtual_cable()
 
@@ -40,7 +40,7 @@ class TestAudioManagerDevices:
             {"name": "Microphone", "max_input_channels": 2, "max_output_channels": 0},
         ]
 
-        with patch("src.audio_manager.sd") as mock_sd:
+        with patch("muc.audio_manager.sd") as mock_sd:
             mock_sd.query_devices.return_value = non_virtual_devices
             mock_sd.query_devices.side_effect = lambda idx=None: (
                 non_virtual_devices if idx is None else non_virtual_devices[idx]
@@ -58,7 +58,7 @@ class TestAudioManagerDevices:
             {"name": "VoiceMeeter Input", "max_input_channels": 0, "max_output_channels": 8},
         ]
 
-        with patch("src.audio_manager.sd") as mock_sd:
+        with patch("muc.audio_manager.sd") as mock_sd:
             mock_sd.query_devices.return_value = voicemeeter_devices
             mock_sd.query_devices.side_effect = lambda idx=None: (
                 voicemeeter_devices if idx is None else voicemeeter_devices[idx]
@@ -80,7 +80,7 @@ class TestAudioManagerSetOutputDevice:
         mock_device_validation: MagicMock,
     ) -> None:
         """Should set valid output device successfully."""
-        with patch("src.audio_manager.sd", mock_sounddevice):
+        with patch("muc.audio_manager.sd", mock_sounddevice):
             manager = AudioManager(console)
             result = manager.set_output_device(0)
 
@@ -94,7 +94,7 @@ class TestAudioManagerSetOutputDevice:
         mock_device_validation: MagicMock,
     ) -> None:
         """Should reject device with no output channels."""
-        with patch("src.audio_manager.sd", mock_sounddevice):
+        with patch("muc.audio_manager.sd", mock_sounddevice):
             manager = AudioManager(console)
             # Device 1 is Microphone (input only)
             result = manager.set_output_device(1)
@@ -109,7 +109,7 @@ class TestAudioManagerSetOutputDevice:
         mock_device_validation: MagicMock,
     ) -> None:
         """Should reject invalid device ID."""
-        with patch("src.audio_manager.sd", mock_sounddevice):
+        with patch("muc.audio_manager.sd", mock_sounddevice):
             manager = AudioManager(console)
             result = manager.set_output_device(999)
 
@@ -123,7 +123,7 @@ class TestAudioManagerSetOutputDevice:
         mock_device_validation: MagicMock,
     ) -> None:
         """Should reject negative device ID."""
-        with patch("src.audio_manager.sd", mock_sounddevice):
+        with patch("muc.audio_manager.sd", mock_sounddevice):
             manager = AudioManager(console)
             result = manager.set_output_device(-1)
 
@@ -244,7 +244,7 @@ class TestAudioManagerPlayback:
 
     def test_play_audio_file_not_found(self, console: Console, mock_sounddevice: MagicMock, temp_dir: Path) -> None:
         """Should fail gracefully when audio file doesn't exist."""
-        with patch("src.audio_manager.sd", mock_sounddevice):
+        with patch("muc.audio_manager.sd", mock_sounddevice):
             manager = AudioManager(console)
             manager.output_device_id = 0
             nonexistent_file = temp_dir / "nonexistent.wav"
@@ -262,7 +262,7 @@ class TestAudioManagerPlayback:
         temp_sounds_dir: Path,
     ) -> None:
         """Should play audio file successfully."""
-        with patch("src.audio_manager.sd", mock_sounddevice), patch("src.audio_manager.sf", mock_soundfile):
+        with patch("muc.audio_manager.sd", mock_sounddevice), patch("muc.audio_manager.sf", mock_soundfile):
             manager = AudioManager(console)
             manager.set_output_device(0)  # Use the validation-enabled method
             audio_file = temp_sounds_dir / "sound1.wav"
@@ -281,7 +281,7 @@ class TestAudioManagerPlayback:
         temp_sounds_dir: Path,
     ) -> None:
         """Should apply volume scaling to audio data."""
-        with patch("src.audio_manager.sd", mock_sounddevice), patch("src.audio_manager.sf", mock_soundfile):
+        with patch("muc.audio_manager.sd", mock_sounddevice), patch("muc.audio_manager.sf", mock_soundfile):
             # Return predictable audio data
             original_data = np.ones((100, 2), dtype=np.float32)
             mock_soundfile.read.return_value = (original_data.copy(), 44100)
@@ -301,7 +301,7 @@ class TestAudioManagerPlayback:
 
     def test_stop_audio(self, console: Console, mock_sounddevice: MagicMock) -> None:
         """Should stop audio playback."""
-        with patch("src.audio_manager.sd", mock_sounddevice):
+        with patch("muc.audio_manager.sd", mock_sounddevice):
             manager = AudioManager(console)
             manager.stop_audio()
 
@@ -313,7 +313,7 @@ class TestAudioManagerPrintDevices:
 
     def test_print_devices_shows_all_devices(self, console: Console, mock_sounddevice: MagicMock) -> None:
         """Should display all devices in formatted table."""
-        with patch("src.audio_manager.sd", mock_sounddevice):
+        with patch("muc.audio_manager.sd", mock_sounddevice):
             manager = AudioManager(console)
             manager.print_devices()
 
@@ -323,7 +323,7 @@ class TestAudioManagerPrintDevices:
 
     def test_print_devices_shows_selected_device(self, console: Console, mock_sounddevice: MagicMock) -> None:
         """Should indicate which device is currently selected."""
-        with patch("src.audio_manager.sd", mock_sounddevice):
+        with patch("muc.audio_manager.sd", mock_sounddevice):
             manager = AudioManager(console)
             manager.output_device_id = 2
             manager.print_devices()
@@ -340,7 +340,7 @@ class TestAudioManagerIsPlaying:
         mock_stream = MagicMock()
         mock_stream.active = True
 
-        with patch("src.audio_manager.sd") as mock_sd:
+        with patch("muc.audio_manager.sd") as mock_sd:
             mock_sd.get_stream.return_value = mock_stream
             manager = AudioManager(console)
 
@@ -351,7 +351,7 @@ class TestAudioManagerIsPlaying:
         mock_stream = MagicMock()
         mock_stream.active = False
 
-        with patch("src.audio_manager.sd") as mock_sd:
+        with patch("muc.audio_manager.sd") as mock_sd:
             mock_sd.get_stream.return_value = mock_stream
             manager = AudioManager(console)
 
@@ -359,7 +359,7 @@ class TestAudioManagerIsPlaying:
 
     def test_is_playing_when_no_stream(self, console: Console) -> None:
         """Should return False when there is no audio stream."""
-        with patch("src.audio_manager.sd") as mock_sd:
+        with patch("muc.audio_manager.sd") as mock_sd:
             mock_sd.get_stream.return_value = None
             manager = AudioManager(console)
 

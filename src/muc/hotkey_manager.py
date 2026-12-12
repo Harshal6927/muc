@@ -3,10 +3,10 @@
 
 from typing import TYPE_CHECKING, ClassVar
 
-from src.logging_config import get_logger
+from muc.logging_config import get_logger
 
 if TYPE_CHECKING:
-    from .profile_manager import ProfileManager
+    from muc.profile_manager import ProfileManager
 
 logger = get_logger(__name__)
 
@@ -66,7 +66,7 @@ class HotkeyManager:
 
         """
         if profile_manager is None:
-            from .profile_manager import ProfileManager
+            from muc.profile_manager import ProfileManager
 
             profile_manager = ProfileManager()
         self.profile_manager = profile_manager

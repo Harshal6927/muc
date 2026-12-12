@@ -18,7 +18,7 @@ test:
 
 coverage:
 	@echo "Running tests with coverage... 📊"
-	uv run pytest tests/ --cov=src --cov-report=html --cov-report=term-missing
+	uv run pytest tests/ --cov=src/muc --cov-report=html --cov-report=term-missing
 	@echo "Coverage report generated in htmlcov/ ✅"
 
 release:

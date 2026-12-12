@@ -4,20 +4,20 @@
 import json
 import tempfile
 import zipfile
-from collections.abc import Generator
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
-from src.config_transfer import ConfigTransfer
-from src.profile_manager import ProfileManager
+from muc.config_transfer import ConfigTransfer
+from muc.profile_manager import ProfileManager
 
 
 class TestConfigTransfer:
     """Test the ConfigTransfer class."""
 
     @pytest.fixture
-    def temp_base_dir(self) -> Generator[Path]:
+    def temp_base_dir(self) -> Iterator[Path]:
         """Create a temporary base directory for testing.
 
         Yields:
@@ -28,7 +28,7 @@ class TestConfigTransfer:
             yield Path(tmpdir)
 
     @pytest.fixture
-    def temp_output_dir(self) -> Generator[Path]:
+    def temp_output_dir(self) -> Iterator[Path]:
         """Create a temporary output directory for testing.
 
         Yields:

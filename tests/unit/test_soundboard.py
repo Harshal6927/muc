@@ -7,7 +7,7 @@ from unittest.mock import MagicMock
 import pytest
 from rich.console import Console
 
-from src.soundboard import Soundboard
+from muc.soundboard import Soundboard
 
 
 @pytest.fixture(autouse=True)

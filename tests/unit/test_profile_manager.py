@@ -3,13 +3,13 @@
 
 import json
 import tempfile
-from collections.abc import Generator
+from collections.abc import Iterator
 from datetime import datetime
 from pathlib import Path
 
 import pytest
 
-from src.profile_manager import Profile, ProfileManager
+from muc.profile_manager import Profile, ProfileManager
 
 
 class TestProfile:
@@ -123,7 +123,7 @@ class TestProfileManager:
     """Test the ProfileManager class."""
 
     @pytest.fixture
-    def temp_base_dir(self) -> Generator[Path]:
+    def temp_base_dir(self) -> Iterator[Path]:
         """Create a temporary base directory for testing.
 
         Yields:
@@ -301,7 +301,7 @@ class TestLegacyConfigMigration:
     """Test legacy config migration."""
 
     @pytest.fixture
-    def temp_base_dir(self) -> Generator[Path]:
+    def temp_base_dir(self) -> Iterator[Path]:
         """Create a temporary base directory for testing.
 
         Yields:

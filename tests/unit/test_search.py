@@ -3,7 +3,7 @@
 
 import pytest
 
-from src.search import SearchResult, fuzzy_match, highlight_match, search_sounds
+from muc.search import SearchResult, fuzzy_match, highlight_match, search_sounds
 
 
 class TestFuzzyMatch:

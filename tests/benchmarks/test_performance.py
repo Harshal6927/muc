@@ -9,7 +9,7 @@ from unittest.mock import patch
 import numpy as np
 import pytest
 
-from src.cache import CachedAudio, LRUAudioCache
+from muc.cache import CachedAudio, LRUAudioCache
 
 
 class TestStartupPerformance:
@@ -186,7 +186,7 @@ class TestPreloadPerformance:
 
         test_data = np.zeros((1000,), dtype=np.float32)
 
-        with patch("src.cache.sf.read", return_value=(test_data, 44100)):
+        with patch("muc.cache.sf.read", return_value=(test_data, 44100)):
             start = time.perf_counter()
             loaded = cache.preload(files)
             elapsed = time.perf_counter() - start

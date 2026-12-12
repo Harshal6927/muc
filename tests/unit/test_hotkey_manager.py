@@ -3,17 +3,17 @@
 """Unit tests for the hotkey manager module."""
 
 import tempfile
-from collections.abc import Generator
+from collections.abc import Iterator
 from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
 
-from src.hotkey_manager import HotkeyManager
+from muc.hotkey_manager import HotkeyManager
 
 
 @pytest.fixture
-def temp_config_dir() -> Generator[Path]:
+def temp_config_dir() -> Iterator[Path]:
     """Create a temporary config directory."""
     with tempfile.TemporaryDirectory() as tmpdir:
         config_dir = Path(tmpdir) / ".muc"

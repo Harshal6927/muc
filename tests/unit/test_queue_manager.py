@@ -3,16 +3,16 @@
 """Unit tests for the queue manager module."""
 
 import tempfile
-from collections.abc import Generator
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
-from src.queue_manager import QueueManager
+from muc.queue_manager import QueueManager
 
 
 @pytest.fixture
-def temp_playlists_file() -> Generator[Path]:
+def temp_playlists_file() -> Iterator[Path]:
     """Create a temporary playlists file path."""
     with tempfile.TemporaryDirectory() as tmpdir:
         yield Path(tmpdir) / ".muc" / "playlists.json"

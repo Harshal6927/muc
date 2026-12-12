@@ -8,7 +8,7 @@ from typing import NamedTuple
 import sounddevice as sd
 import soundfile as sf
 
-from .exceptions import (
+from muc.exceptions import (
     AudioFileCorruptedError,
     AudioFileNotFoundError,
     AudioFileTooLargeError,
@@ -18,7 +18,7 @@ from .exceptions import (
     DeviceNoOutputError,
     DeviceNotFoundError,
 )
-from .logging_config import get_logger
+from muc.logging_config import get_logger
 
 logger = get_logger(__name__)
 

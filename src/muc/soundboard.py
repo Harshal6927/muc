@@ -8,13 +8,13 @@ from pynput import keyboard
 from rich.console import Console
 from rich.table import Table
 
-from src.audio_manager import AudioManager
-from src.hotkey_manager import HotkeyManager
-from src.logging_config import get_logger
-from src.metadata import MetadataManager
-from src.profile_manager import ProfileManager
-from src.sounds_directories import SoundsDirectoryManager
-from src.validators import SUPPORTED_FORMATS, validate_audio_file_safe
+from muc.audio_manager import AudioManager
+from muc.hotkey_manager import HotkeyManager
+from muc.logging_config import get_logger
+from muc.metadata import MetadataManager
+from muc.profile_manager import ProfileManager
+from muc.sounds_directories import SoundsDirectoryManager
+from muc.validators import SUPPORTED_FORMATS, validate_audio_file_safe
 
 logger = get_logger(__name__)
 

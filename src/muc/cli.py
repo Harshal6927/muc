@@ -13,22 +13,23 @@ from rich.panel import Panel
 from rich.progress import BarColumn, Progress, SpinnerColumn, TextColumn
 from rich.table import Table
 
-from src.audio_manager import AudioManager
-from src.audio_tools import AudioNormalizer, AudioTrimmer
-from src.config_transfer import ConfigTransfer
-from src.downloader import YouTubeDownloader, check_ffmpeg_available, check_yt_dlp_available
-from src.exceptions import MUCError
-from src.hotkey_manager import HotkeyManager
-from src.interactive_menu import InteractiveMenu
-from src.logging_config import init_logging
-from src.metadata import MetadataManager
-from src.profile_manager import ProfileManager
-from src.queue_manager import QueueManager
-from src.search import search_sounds
-from src.soundboard import Soundboard
-from src.sounds_directories import SoundsDirectoryManager
-from src.status_display import StatusDisplay
-from src.validators import validate_audio_file
+from muc import __version__
+from muc.audio_manager import AudioManager
+from muc.audio_tools import AudioNormalizer, AudioTrimmer
+from muc.config_transfer import ConfigTransfer
+from muc.downloader import YouTubeDownloader, check_ffmpeg_available, check_yt_dlp_available
+from muc.exceptions import MUCError
+from muc.hotkey_manager import HotkeyManager
+from muc.interactive_menu import InteractiveMenu
+from muc.logging_config import init_logging
+from muc.metadata import MetadataManager
+from muc.profile_manager import ProfileManager
+from muc.queue_manager import QueueManager
+from muc.search import search_sounds
+from muc.soundboard import Soundboard
+from muc.sounds_directories import SoundsDirectoryManager
+from muc.status_display import StatusDisplay
+from muc.validators import validate_audio_file
 
 # Configure rich-click
 click.rich_click.TEXT_MARKUP = "rich"
@@ -87,7 +88,7 @@ def get_soundboard() -> tuple[Soundboard, AudioManager]:
 @click.group(invoke_without_command=True)
 @click.option("--debug", is_flag=True, help="Enable debug logging")
 @click.pass_context
-@click.version_option(version="0.5.1", prog_name="muc")
+@click.version_option(version=__version__, prog_name="muc")
 def cli(ctx: click.Context, debug: bool) -> None:
     """[bold cyan]MUC Soundboard[/bold cyan].
 

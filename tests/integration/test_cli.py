@@ -7,8 +7,9 @@ from unittest.mock import MagicMock, patch
 import pytest
 from click.testing import CliRunner
 
-from src.cli import cli
-from src.profile_manager import Profile
+from muc import __version__
+from muc.cli import cli
+from muc.profile_manager import Profile
 
 
 @pytest.fixture
@@ -63,7 +64,7 @@ class TestCLIDevices:
 
     def test_devices_command_output(self, cli_runner: CliRunner, mock_sounddevice: MagicMock) -> None:
         """Should display device table."""
-        with patch("src.audio_manager.sd", mock_sounddevice):
+        with patch("muc.audio_manager.sd", mock_sounddevice):
             result = cli_runner.invoke(cli, ["devices"])
 
         assert result.exit_code == 0
@@ -72,7 +73,7 @@ class TestCLIDevices:
 
     def test_devices_shows_ids(self, cli_runner: CliRunner, mock_sounddevice: MagicMock) -> None:
         """Should show device IDs in output."""
-        with patch("src.audio_manager.sd", mock_sounddevice):
+        with patch("muc.audio_manager.sd", mock_sounddevice):
             result = cli_runner.invoke(cli, ["devices"])
 
         assert result.exit_code == 0
@@ -94,8 +95,8 @@ class TestCLIVolume:
         mock_profile_manager.get_active_profile.return_value.volume = 0.75
 
         with (
-            patch("src.cli.ProfileManager", return_value=mock_profile_manager),
-            patch("src.audio_manager.sd", mock_sounddevice),
+            patch("muc.cli.ProfileManager", return_value=mock_profile_manager),
+            patch("muc.audio_manager.sd", mock_sounddevice),
         ):
             result = cli_runner.invoke(cli, ["volume"])
 
@@ -110,8 +111,8 @@ class TestCLIVolume:
     ) -> None:
         """Should set volume level."""
         with (
-            patch("src.cli.ProfileManager", return_value=mock_profile_manager),
-            patch("src.audio_manager.sd", mock_sounddevice),
+            patch("muc.cli.ProfileManager", return_value=mock_profile_manager),
+            patch("muc.audio_manager.sd", mock_sounddevice),
         ):
             result = cli_runner.invoke(cli, ["volume", "0.5"])
 
@@ -126,8 +127,8 @@ class TestCLIVolume:
     ) -> None:
         """Should reject volume outside valid range."""
         with (
-            patch("src.cli.ProfileManager", return_value=mock_profile_manager),
-            patch("src.audio_manager.sd", mock_sounddevice),
+            patch("muc.cli.ProfileManager", return_value=mock_profile_manager),
+            patch("muc.audio_manager.sd", mock_sounddevice),
         ):
             result = cli_runner.invoke(cli, ["volume", "1.5"])
 
@@ -146,8 +147,8 @@ class TestCLISounds:
     ) -> None:
         """Should list available sounds."""
         with (
-            patch("src.cli.ProfileManager", return_value=mock_profile_manager),
-            patch("src.audio_manager.sd", mock_sounddevice),
+            patch("muc.cli.ProfileManager", return_value=mock_profile_manager),
+            patch("muc.audio_manager.sd", mock_sounddevice),
         ):
             result = cli_runner.invoke(cli, ["sounds"])
 
@@ -177,8 +178,8 @@ class TestCLISounds:
         mock_pm.get_active_profile.return_value = profile
 
         with (
-            patch("src.cli.ProfileManager", return_value=mock_pm),
-            patch("src.audio_manager.sd", mock_sounddevice),
+            patch("muc.cli.ProfileManager", return_value=mock_pm),
+            patch("muc.audio_manager.sd", mock_sounddevice),
         ):
             result = cli_runner.invoke(cli, ["sounds"])
 
@@ -197,8 +198,8 @@ class TestCLIHotkeys:
     ) -> None:
         """Should display hotkey bindings."""
         with (
-            patch("src.cli.ProfileManager", return_value=mock_profile_manager),
-            patch("src.audio_manager.sd", mock_sounddevice),
+            patch("muc.cli.ProfileManager", return_value=mock_profile_manager),
+            patch("muc.audio_manager.sd", mock_sounddevice),
         ):
             result = cli_runner.invoke(cli, ["hotkeys"])
 
@@ -221,9 +222,9 @@ class TestCLIPlay:
         mock_profile_manager.get_active_profile.return_value.output_device_id = 0
 
         with (
-            patch("src.cli.ProfileManager", return_value=mock_profile_manager),
-            patch("src.audio_manager.sd", mock_sounddevice),
-            patch("src.audio_manager.sf", mock_soundfile),
+            patch("muc.cli.ProfileManager", return_value=mock_profile_manager),
+            patch("muc.audio_manager.sd", mock_sounddevice),
+            patch("muc.audio_manager.sf", mock_soundfile),
         ):
             result = cli_runner.invoke(cli, ["play", "sound1"])
 
@@ -239,8 +240,8 @@ class TestCLIPlay:
         mock_profile_manager.get_active_profile.return_value.output_device_id = None
 
         with (
-            patch("src.cli.ProfileManager", return_value=mock_profile_manager),
-            patch("src.audio_manager.sd", mock_sounddevice),
+            patch("muc.cli.ProfileManager", return_value=mock_profile_manager),
+            patch("muc.audio_manager.sd", mock_sounddevice),
         ):
             result = cli_runner.invoke(cli, ["play", "sound1"])
 
@@ -257,8 +258,8 @@ class TestCLIPlay:
         mock_profile_manager.get_active_profile.return_value.output_device_id = 0
 
         with (
-            patch("src.cli.ProfileManager", return_value=mock_profile_manager),
-            patch("src.audio_manager.sd", mock_sounddevice),
+            patch("muc.cli.ProfileManager", return_value=mock_profile_manager),
+            patch("muc.audio_manager.sd", mock_sounddevice),
         ):
             result = cli_runner.invoke(cli, ["play", "nonexistent"])
 
@@ -276,8 +277,8 @@ class TestCLIStop:
     ) -> None:
         """Should stop currently playing sound."""
         with (
-            patch("src.cli.ProfileManager", return_value=mock_profile_manager),
-            patch("src.audio_manager.sd", mock_sounddevice),
+            patch("muc.cli.ProfileManager", return_value=mock_profile_manager),
+            patch("muc.audio_manager.sd", mock_sounddevice),
         ):
             result = cli_runner.invoke(cli, ["stop"])
 
@@ -296,8 +297,8 @@ class TestCLISetup:
     ) -> None:
         """Should find and suggest virtual cable during setup."""
         with (
-            patch("src.cli.ProfileManager", return_value=mock_profile_manager),
-            patch("src.audio_manager.sd", mock_sounddevice),
+            patch("muc.cli.ProfileManager", return_value=mock_profile_manager),
+            patch("muc.audio_manager.sd", mock_sounddevice),
         ):
             # Answer 'yes' to use detected device
             result = cli_runner.invoke(cli, ["setup"], input="y\n")
@@ -327,8 +328,8 @@ class TestCLIAuto:
         mock_pm.get_active_profile.return_value = profile
 
         with (
-            patch("src.cli.ProfileManager", return_value=mock_pm),
-            patch("src.audio_manager.sd", mock_sounddevice),
+            patch("muc.cli.ProfileManager", return_value=mock_pm),
+            patch("muc.audio_manager.sd", mock_sounddevice),
         ):
             result = cli_runner.invoke(cli, ["auto"])
 
@@ -360,7 +361,7 @@ class TestCLIMainCommand:
         result = cli_runner.invoke(cli, ["--version"])
 
         assert result.exit_code == 0
-        assert "0.5.1" in result.output
+        assert __version__ in result.output
 
 
 class TestCLIProfiles:

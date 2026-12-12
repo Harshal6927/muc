@@ -3,17 +3,17 @@
 """Unit tests for the metadata module."""
 
 import tempfile
-from collections.abc import Generator
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
-from src.metadata import MetadataManager, SoundMetadata
+from muc.metadata import MetadataManager, SoundMetadata
 
 
 @pytest.fixture
-def temp_metadata_file() -> Generator[Path]:
+def temp_metadata_file() -> Iterator[Path]:
     """Create a temporary metadata file path."""
     with tempfile.TemporaryDirectory() as tmpdir:
         yield Path(tmpdir) / ".muc" / "metadata.json"

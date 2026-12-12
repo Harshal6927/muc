@@ -9,7 +9,7 @@ from typing import ClassVar
 
 from rich.console import Console
 
-from .logging_config import get_logger
+from muc.logging_config import get_logger
 
 logger = get_logger(__name__)
 

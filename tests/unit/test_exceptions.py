@@ -3,7 +3,7 @@
 
 import pytest
 
-from src.exceptions import (
+from muc.exceptions import (
     AudioDeviceError,
     AudioFileCorruptedError,
     AudioFileError,

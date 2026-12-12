@@ -7,7 +7,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from rich.console import Console
 
-from src.downloader import (
+from muc.downloader import (
     YouTubeDownloader,
     check_ffmpeg_available,
     check_yt_dlp_available,
@@ -224,7 +224,7 @@ class TestYouTubeDownloaderGetVideoInfo:
     def test_returns_none_on_error(self, downloader: YouTubeDownloader) -> None:
         """Should return None on extraction error."""
         with (
-            patch("src.downloader.check_yt_dlp_available", return_value=True),
+            patch("muc.downloader.check_yt_dlp_available", return_value=True),
             patch.dict("sys.modules", {"yt_dlp": None}),
         ):
             # Simulate an error during import or extraction
@@ -257,7 +257,7 @@ class TestYouTubeDownloaderDownload:
     def test_returns_none_when_ffmpeg_missing(self, downloader: YouTubeDownloader) -> None:
         """Should return None when ffmpeg is not available."""
         with (
-            patch("src.downloader.check_ffmpeg_available", return_value=False),
+            patch("muc.downloader.check_ffmpeg_available", return_value=False),
             patch("shutil.which", return_value=None),
         ):
             result = downloader.download("https://youtube.com/watch?v=dQw4w9WgXcQ")
@@ -266,7 +266,7 @@ class TestYouTubeDownloaderDownload:
 
     def test_returns_none_for_invalid_url(self, downloader: YouTubeDownloader) -> None:
         """Should return None for invalid URL."""
-        with patch("src.downloader.check_ffmpeg_available", return_value=True):
+        with patch("muc.downloader.check_ffmpeg_available", return_value=True):
             result = downloader.download("https://invalid-url.com")
             assert result is None
 
@@ -279,7 +279,7 @@ class TestYouTubeDownloaderDownload:
         assert not sounds_dir.exists()
 
         with (
-            patch("src.downloader.check_ffmpeg_available", return_value=False),
+            patch("muc.downloader.check_ffmpeg_available", return_value=False),
             patch("shutil.which", return_value=None),
         ):
             # Attempt download (will fail due to missing ffmpeg, but should create dir)
@@ -327,7 +327,7 @@ class TestYouTubeDownloaderIntegration:
 
         with (
             patch.dict("sys.modules", {"yt_dlp": mock_yt_dlp}),
-            patch("src.downloader.check_ffmpeg_available", return_value=True),
+            patch("muc.downloader.check_ffmpeg_available", return_value=True),
             patch("shutil.which", return_value="/usr/bin/ffmpeg"),
         ):
             # This would test the flow, but actual module import is tricky

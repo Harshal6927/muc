@@ -7,7 +7,7 @@ from unittest.mock import MagicMock, patch
 import numpy as np
 import pytest
 
-from src.audio_tools import AudioNormalizer, AudioTrimmer
+from muc.audio_tools import AudioNormalizer, AudioTrimmer
 
 
 class TestAudioTrimmerParseTimeToSeconds:
@@ -83,7 +83,7 @@ class TestAudioTrimmerGetDuration:
         mock_info = MagicMock()
         mock_info.duration = 5.5
 
-        with patch("src.audio_tools.sf.info", return_value=mock_info):
+        with patch("muc.audio_tools.sf.info", return_value=mock_info):
             result = trimmer.get_duration(test_file)
 
         assert result == 5.5
@@ -116,8 +116,8 @@ class TestAudioTrimmerTrim:
         data, samplerate = mock_audio_data
 
         with (
-            patch("src.audio_tools.sf.read", return_value=(data, samplerate)),
-            patch("src.audio_tools.sf.write") as mock_write,
+            patch("muc.audio_tools.sf.read", return_value=(data, samplerate)),
+            patch("muc.audio_tools.sf.write") as mock_write,
         ):
             result = trimmer.trim(input_file, start=1.0, end=3.0)
 
@@ -138,8 +138,8 @@ class TestAudioTrimmerTrim:
         data, samplerate = mock_audio_data
 
         with (
-            patch("src.audio_tools.sf.read", return_value=(data, samplerate)),
-            patch("src.audio_tools.sf.write"),
+            patch("muc.audio_tools.sf.read", return_value=(data, samplerate)),
+            patch("muc.audio_tools.sf.write"),
         ):
             result = trimmer.trim(input_file, output_path=output_file, start=0, end=1.0)
 
@@ -154,8 +154,8 @@ class TestAudioTrimmerTrim:
         data, samplerate = mock_audio_data
 
         with (
-            patch("src.audio_tools.sf.read", return_value=(data, samplerate)),
-            patch("src.audio_tools.sf.write") as mock_write,
+            patch("muc.audio_tools.sf.read", return_value=(data, samplerate)),
+            patch("muc.audio_tools.sf.write") as mock_write,
         ):
             trimmer.trim(input_file, start=3.0)
 
@@ -172,7 +172,7 @@ class TestAudioTrimmerTrim:
         data, samplerate = mock_audio_data
 
         with (
-            patch("src.audio_tools.sf.read", return_value=(data, samplerate)),
+            patch("muc.audio_tools.sf.read", return_value=(data, samplerate)),
             pytest.raises(ValueError, match="exceeds audio duration"),
         ):
             trimmer.trim(input_file, start=10.0)
@@ -186,7 +186,7 @@ class TestAudioTrimmerTrim:
         data, samplerate = mock_audio_data
 
         with (
-            patch("src.audio_tools.sf.read", return_value=(data, samplerate)),
+            patch("muc.audio_tools.sf.read", return_value=(data, samplerate)),
             pytest.raises(ValueError, match="Start time must be before end time"),
         ):
             trimmer.trim(input_file, start=3.0, end=1.0)
@@ -200,8 +200,8 @@ class TestAudioTrimmerTrim:
         data, samplerate = mock_audio_data
 
         with (
-            patch("src.audio_tools.sf.read", return_value=(data, samplerate)),
-            patch("src.audio_tools.sf.write") as mock_write,
+            patch("muc.audio_tools.sf.read", return_value=(data, samplerate)),
+            patch("muc.audio_tools.sf.write") as mock_write,
         ):
             trimmer.trim(input_file, start=0, end=2.0, fade_in=0.5)
 
@@ -218,8 +218,8 @@ class TestAudioTrimmerTrim:
         data, samplerate = mock_audio_data
 
         with (
-            patch("src.audio_tools.sf.read", return_value=(data, samplerate)),
-            patch("src.audio_tools.sf.write") as mock_write,
+            patch("muc.audio_tools.sf.read", return_value=(data, samplerate)),
+            patch("muc.audio_tools.sf.write") as mock_write,
         ):
             trimmer.trim(input_file, start=0, end=2.0, fade_out=0.5)
 
@@ -241,7 +241,7 @@ class TestAudioNormalizerAnalyze:
         data = rng.random((44100, 2), dtype=np.float32) * 0.5  # Max ~0.5
         samplerate = 44100
 
-        with patch("src.audio_tools.sf.read", return_value=(data, samplerate)):
+        with patch("muc.audio_tools.sf.read", return_value=(data, samplerate)):
             result = AudioNormalizer.analyze(test_file)
 
         assert "peak" in result
@@ -266,7 +266,7 @@ class TestAudioNormalizerAnalyze:
         data = rng.random(44100, dtype=np.float32) * 0.8
         samplerate = 44100
 
-        with patch("src.audio_tools.sf.read", return_value=(data, samplerate)):
+        with patch("muc.audio_tools.sf.read", return_value=(data, samplerate)):
             result = AudioNormalizer.analyze(test_file)
 
         assert result["channels"] == 1
@@ -279,7 +279,7 @@ class TestAudioNormalizerAnalyze:
         data = np.zeros((44100, 2), dtype=np.float32)
         samplerate = 44100
 
-        with patch("src.audio_tools.sf.read", return_value=(data, samplerate)):
+        with patch("muc.audio_tools.sf.read", return_value=(data, samplerate)):
             result = AudioNormalizer.analyze(test_file)
 
         assert result["peak"] == 0.0
@@ -311,8 +311,8 @@ class TestAudioNormalizerNormalize:
         data, samplerate = mock_audio_data
 
         with (
-            patch("src.audio_tools.sf.read", return_value=(data, samplerate)),
-            patch("src.audio_tools.sf.write") as mock_write,
+            patch("muc.audio_tools.sf.read", return_value=(data, samplerate)),
+            patch("muc.audio_tools.sf.write") as mock_write,
         ):
             result = normalizer.normalize(input_file, target_db=-3.0, mode="peak")
 
@@ -328,8 +328,8 @@ class TestAudioNormalizerNormalize:
         data, samplerate = mock_audio_data
 
         with (
-            patch("src.audio_tools.sf.read", return_value=(data, samplerate)),
-            patch("src.audio_tools.sf.write") as mock_write,
+            patch("muc.audio_tools.sf.read", return_value=(data, samplerate)),
+            patch("muc.audio_tools.sf.write") as mock_write,
         ):
             normalizer.normalize(input_file, target_db=-12.0, mode="rms")
 
@@ -344,8 +344,8 @@ class TestAudioNormalizerNormalize:
         data, samplerate = mock_audio_data
 
         with (
-            patch("src.audio_tools.sf.read", return_value=(data, samplerate)),
-            patch("src.audio_tools.sf.write") as mock_write,
+            patch("muc.audio_tools.sf.read", return_value=(data, samplerate)),
+            patch("muc.audio_tools.sf.write") as mock_write,
         ):
             result = normalizer.normalize(input_file, in_place=True)
 
@@ -363,8 +363,8 @@ class TestAudioNormalizerNormalize:
         data, samplerate = mock_audio_data
 
         with (
-            patch("src.audio_tools.sf.read", return_value=(data, samplerate)),
-            patch("src.audio_tools.sf.write"),
+            patch("muc.audio_tools.sf.read", return_value=(data, samplerate)),
+            patch("muc.audio_tools.sf.write"),
         ):
             result = normalizer.normalize(input_file, output_path=output_file)
 
@@ -380,7 +380,7 @@ class TestAudioNormalizerNormalize:
         samplerate = 44100
 
         with (
-            patch("src.audio_tools.sf.read", return_value=(data, samplerate)),
+            patch("muc.audio_tools.sf.read", return_value=(data, samplerate)),
             pytest.raises(ValueError, match="silent"),
         ):
             normalizer.normalize(input_file)
@@ -397,8 +397,8 @@ class TestAudioNormalizerNormalize:
         samplerate = 44100
 
         with (
-            patch("src.audio_tools.sf.read", return_value=(data, samplerate)),
-            patch("src.audio_tools.sf.write") as mock_write,
+            patch("muc.audio_tools.sf.read", return_value=(data, samplerate)),
+            patch("muc.audio_tools.sf.write") as mock_write,
         ):
             normalizer.normalize(input_file, target_db=0.0)
 
@@ -424,8 +424,8 @@ class TestAudioNormalizerNormalizeBatch:
         samplerate = 44100
 
         with (
-            patch("src.audio_tools.sf.read", return_value=(data, samplerate)),
-            patch("src.audio_tools.sf.write"),
+            patch("muc.audio_tools.sf.read", return_value=(data, samplerate)),
+            patch("muc.audio_tools.sf.write"),
         ):
             results = normalizer.normalize_batch(files)
 
@@ -446,8 +446,8 @@ class TestAudioNormalizerNormalizeBatch:
         callback = MagicMock()
 
         with (
-            patch("src.audio_tools.sf.read", return_value=(data, samplerate)),
-            patch("src.audio_tools.sf.write"),
+            patch("muc.audio_tools.sf.read", return_value=(data, samplerate)),
+            patch("muc.audio_tools.sf.write"),
         ):
             normalizer.normalize_batch(files, progress_callback=callback)
 
@@ -476,8 +476,8 @@ class TestAudioNormalizerNormalizeBatch:
             return data, samplerate
 
         with (
-            patch("src.audio_tools.sf.read", side_effect=mock_read),
-            patch("src.audio_tools.sf.write"),
+            patch("muc.audio_tools.sf.read", side_effect=mock_read),
+            patch("muc.audio_tools.sf.write"),
         ):
             results = normalizer.normalize_batch(files)
 

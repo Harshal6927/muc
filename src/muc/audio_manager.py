@@ -17,15 +17,15 @@ from rich.progress import (
 )
 from rich.table import Table
 
-from .cache import CachedAudio, LRUAudioCache
-from .exceptions import (
+from muc.cache import CachedAudio, LRUAudioCache
+from muc.exceptions import (
     AudioFileCorruptedError,
     DeviceDisconnectedError,
     DeviceNoOutputError,
     DeviceNotFoundError,
 )
-from .logging_config import get_logger
-from .validators import validate_device
+from muc.logging_config import get_logger
+from muc.validators import validate_device
 
 logger = get_logger(__name__)
 
