@@ -31,14 +31,14 @@ if TYPE_CHECKING:
     from muc.soundboard import Soundboard
 
 
-class MUCApp(App[None]):
+class MUCApp(App[None], inherit_bindings=False):
     """Textual TUI application for MUC Soundboard."""
 
     CSS_PATH = "styles.tcss"
     TITLE = "MUC Soundboard"
 
     BINDINGS = [
-        Binding("ctrl+q", "quit", "Quit"),
+        Binding("ctrl+c", "quit", "Quit", priority=True),
         Binding("s", "stop_audio", "Stop"),
         Binding("l", "toggle_listen", "Listen"),
         Binding("r", "rescan_sounds", "Rescan"),

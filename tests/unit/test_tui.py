@@ -93,6 +93,23 @@ class TestTUIStartupAndNavigation:
             mock_cls.assert_called_once_with(app.app_context)
             mock_run.assert_called_once()
 
+    def test_ctrl_c_quits_and_ctrl_q_does_not(self, tmp_path: Path, tui_env: Path) -> None:
+        async def run() -> None:
+            app = _make_app(tmp_path, tui_env)
+            async with app.run_test(size=(120, 40)) as pilot:
+                await pilot.pause()
+                await pilot.press("ctrl+q")
+                await pilot.pause()
+                assert app.is_running is True
+
+                app.query_one("#sound-search", Input).focus()
+                await pilot.pause()
+                await pilot.press("ctrl+c")
+                await pilot.pause()
+                assert app.is_running is False
+
+        asyncio.run(run())
+
 
 class TestSoundsTab:
     """Tests for searching, filtering, playing, favoriting, tagging, volume, and info."""
