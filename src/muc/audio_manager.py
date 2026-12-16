@@ -499,7 +499,7 @@ class AudioManager:
                     return self._show_progress(audio_file.name, duration_seconds)
 
                 # Use polling loop instead of sd.wait() to allow KeyboardInterrupt
-                while sd.get_stream() and sd.get_stream().active:
+                while (stream := self._get_stream()) is not None and stream.active:
                     time.sleep(0.1)
 
         except sd.PortAudioError as e:
@@ -575,7 +575,7 @@ class AudioManager:
             start_time = time.time()
 
             try:
-                while sd.get_stream() and sd.get_stream().active:
+                while (stream := self._get_stream()) is not None and stream.active:
                     elapsed = time.time() - start_time
                     progress.update(
                         task,
@@ -606,6 +606,19 @@ class AudioManager:
             logger.exception("Error stopping audio")
             self.console.print(f"[red]Error stopping audio:[/red] {e}")
 
+    @staticmethod
+    def _get_stream() -> Any | None:
+        """Return the current sounddevice stream, or None if playback has not started yet.
+
+        Returns:
+            Current sounddevice stream object, or None if no stream exists.
+
+        """
+        try:
+            return sd.get_stream()
+        except RuntimeError:
+            return None
+
     def is_playing(self) -> bool:
         """Check if audio is currently playing.
 
@@ -613,7 +626,13 @@ class AudioManager:
             True if audio is currently playing, False otherwise.
 
         """
-        return sd.get_stream().active if sd.get_stream() else False
+        stream = self._get_stream()
+        if stream is None:
+            return False
+        try:
+            return bool(stream.active)
+        except sd.PortAudioError:
+            return False
 
     # ─────────────────────────────────────────────────────────────────────────
     # Cache Management Methods

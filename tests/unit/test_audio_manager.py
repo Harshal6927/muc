@@ -4,7 +4,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, PropertyMock, patch
 
 import numpy as np
 import pytest
@@ -505,3 +505,19 @@ class TestAudioManagerIsPlaying:
     def test_is_playing(self, audio_manager: AudioManager, active: bool | None, expected: bool) -> None:
         """Should reflect whether the audio stream is active."""
         assert _check_is_playing(audio_manager, active=active) is expected
+
+    def test_is_playing_returns_false_when_no_stream_yet(self, audio_manager: AudioManager) -> None:
+        """Should return False when sounddevice.get_stream raises RuntimeError."""
+        with patch("muc.audio_manager.sd") as mock_sd:
+            mock_sd.PortAudioError = sd.PortAudioError
+            mock_sd.get_stream.side_effect = RuntimeError("play()/rec()/playrec() was not called yet")
+            assert audio_manager.is_playing() is False
+
+    def test_is_playing_returns_false_on_portaudio_error(self, audio_manager: AudioManager) -> None:
+        """Should return False when checking stream.active raises PortAudioError."""
+        stream = MagicMock()
+        type(stream).active = PropertyMock(side_effect=sd.PortAudioError("Stream closed"))
+        with patch("muc.audio_manager.sd") as mock_sd:
+            mock_sd.PortAudioError = sd.PortAudioError
+            mock_sd.get_stream.return_value = stream
+            assert audio_manager.is_playing() is False

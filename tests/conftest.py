@@ -39,11 +39,15 @@ def _ensure_sounddevice_importable() -> None:
         stub.query_hostapis = MagicMock(return_value=[])  # type: ignore[attr-defined]
         stub.play = MagicMock()  # type: ignore[attr-defined]
         stub.stop = MagicMock()  # type: ignore[attr-defined]
-        stub.get_stream = MagicMock(return_value=None)  # type: ignore[attr-defined]
+        stub.get_stream = MagicMock(  # type: ignore[attr-defined]
+            side_effect=RuntimeError("play()/rec()/playrec() was not called yet"),
+        )
         sys.modules["sounddevice"] = stub
 
 
 _ensure_sounddevice_importable()
+
+import sounddevice as sd  # noqa: E402
 
 from muc.exceptions import DeviceNoOutputError, DeviceNotFoundError  # noqa: E402
 from muc.logging_config import reset_logging  # noqa: E402
@@ -181,12 +185,15 @@ def mock_device_list() -> list[dict[str, int | str]]:
 def mock_sounddevice(mock_device_list: list[dict[str, int | str]]) -> Iterator[MagicMock]:
     """Mock sounddevice module for testing without audio hardware."""
     with patch("muc.audio_manager.sd") as mock_sd:
+        mock_sd.PortAudioError = sd.PortAudioError
         mock_sd.query_devices = MagicMock(
             side_effect=make_query_devices_side_effect(mock_device_list, raise_value_error=True),
         )
         mock_sd.play = MagicMock()
         mock_sd.stop = MagicMock()
-        mock_sd.get_stream = MagicMock(return_value=None)
+        mock_sd.get_stream = MagicMock(
+            side_effect=RuntimeError("play()/rec()/playrec() was not called yet"),
+        )
 
         yield mock_sd
 
