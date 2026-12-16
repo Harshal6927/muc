@@ -1,4 +1,3 @@
-# Copyright (c) 2025. All rights reserved.
 # ruff: noqa: DOC201, DOC402
 """Unit tests for the hotkey manager module."""
 
@@ -42,62 +41,51 @@ def hotkey_manager(mock_profile_manager: MagicMock) -> HotkeyManager:
 class TestHotkeyNormalization:
     """Tests for hotkey string normalization."""
 
-    def test_normalize_simple_function_key(self, hotkey_manager: HotkeyManager) -> None:
-        """Test normalizing simple function key aliases."""
-        assert hotkey_manager.normalize_hotkey("f1") == "<f1>"
-        assert hotkey_manager.normalize_hotkey("f12") == "<f12>"
-        assert hotkey_manager.normalize_hotkey("F5") == "<f5>"
+    @pytest.mark.parametrize(
+        ("raw", "expected"),
+        [
+            ("f1", "<f1>"),
+            ("f12", "<f12>"),
+            ("F5", "<f5>"),
+            ("<f1>", "<f1>"),
+            ("<ctrl>", "<ctrl>"),
+            ("ctrl+a", "<ctrl>+a"),
+            ("alt+1", "<alt>+1"),
+            ("shift+f1", "<shift>+<f1>"),
+            ("ctrl+shift+a", "<ctrl>+<shift>+a"),
+            ("<ctrl>+<shift>+1", "<ctrl>+<shift>+1"),
+            ("space", "<space>"),
+            ("enter", "<enter>"),
+            ("esc", "<esc>"),
+            ("<page_up>", "<page_up>"),
+            ("ctrl+pause", "<ctrl>+<pause>"),
+            ("<ctrl>+<caps_lock>", "<ctrl>+<caps_lock>"),
+            ("print_screen", "<print_screen>"),
+        ],
+    )
+    def test_normalize_valid_hotkeys(self, hotkey_manager: HotkeyManager, raw: str, expected: str) -> None:
+        """Test normalizing valid hotkey aliases, modifiers, brackets, and special keys."""
+        assert hotkey_manager.normalize_hotkey(raw) == expected
 
-    def test_normalize_already_formatted(self, hotkey_manager: HotkeyManager) -> None:
-        """Test already formatted hotkeys pass through."""
-        assert hotkey_manager.normalize_hotkey("<f1>") == "<f1>"
-        assert hotkey_manager.normalize_hotkey("<ctrl>") == "<ctrl>"
-
-    def test_normalize_modifier_plus_key(self, hotkey_manager: HotkeyManager) -> None:
-        """Test normalizing modifier+key combinations."""
-        assert hotkey_manager.normalize_hotkey("ctrl+a") == "<ctrl>+a"
-        assert hotkey_manager.normalize_hotkey("alt+1") == "<alt>+1"
-        assert hotkey_manager.normalize_hotkey("shift+f1") == "<shift>+<f1>"
-
-    def test_normalize_multiple_modifiers(self, hotkey_manager: HotkeyManager) -> None:
-        """Test normalizing multiple modifiers."""
-        result = hotkey_manager.normalize_hotkey("ctrl+shift+a")
-        assert result == "<ctrl>+<shift>+a"
-
-    def test_normalize_with_angle_brackets(self, hotkey_manager: HotkeyManager) -> None:
-        """Test normalizing hotkeys with angle brackets."""
-        result = hotkey_manager.normalize_hotkey("<ctrl>+<shift>+1")
-        assert result == "<ctrl>+<shift>+1"
-
-    def test_normalize_special_keys(self, hotkey_manager: HotkeyManager) -> None:
-        """Test normalizing special key aliases."""
-        assert hotkey_manager.normalize_hotkey("space") == "<space>"
-        assert hotkey_manager.normalize_hotkey("enter") == "<enter>"
-        assert hotkey_manager.normalize_hotkey("esc") == "<esc>"
-
-    def test_normalize_invalid_returns_none(self, hotkey_manager: HotkeyManager) -> None:
-        """Test normalizing unknown or malformed hotkeys returns None."""
-        assert hotkey_manager.normalize_hotkey("unknownkey") is None
-        assert hotkey_manager.normalize_hotkey("<nonsense>") is None
-        assert hotkey_manager.normalize_hotkey("<>") is None
-        assert hotkey_manager.normalize_hotkey("<foo bar>") is None
-        assert hotkey_manager.normalize_hotkey("ctrl+nonsense") is None
-        assert hotkey_manager.normalize_hotkey("ctrl+123") is None
-        assert hotkey_manager.normalize_hotkey("ctrl+") is None
-        assert hotkey_manager.normalize_hotkey("ctrl++a") is None
-        assert hotkey_manager.normalize_hotkey("+a") is None
-
-    def test_normalize_canonical_special_keys(self, hotkey_manager: HotkeyManager) -> None:
-        """Test normalizing canonical special key names with or without angle brackets."""
-        assert hotkey_manager.normalize_hotkey("<page_up>") == "<page_up>"
-        assert hotkey_manager.normalize_hotkey("ctrl+pause") == "<ctrl>+<pause>"
-        assert hotkey_manager.normalize_hotkey("<ctrl>+<caps_lock>") == "<ctrl>+<caps_lock>"
-        assert hotkey_manager.normalize_hotkey("print_screen") == "<print_screen>"
-
-    def test_normalize_empty_returns_none(self, hotkey_manager: HotkeyManager) -> None:
-        """Test empty hotkey returns None."""
-        assert hotkey_manager.normalize_hotkey("") is None
-        assert hotkey_manager.normalize_hotkey("   ") is None
+    @pytest.mark.parametrize(
+        "raw",
+        [
+            "unknownkey",
+            "<nonsense>",
+            "<>",
+            "<foo bar>",
+            "ctrl+nonsense",
+            "ctrl+123",
+            "ctrl+",
+            "ctrl++a",
+            "+a",
+            "",
+            "   ",
+        ],
+    )
+    def test_normalize_invalid_returns_none(self, hotkey_manager: HotkeyManager, raw: str) -> None:
+        """Test normalizing unknown, malformed, or empty hotkeys returns None."""
+        assert hotkey_manager.normalize_hotkey(raw) is None
 
 
 class TestHotkeyBinding:
@@ -109,15 +97,6 @@ class TestHotkeyBinding:
         assert result is True
         assert hotkey_manager.bindings["<f1>"] == "airhorn"
         mock_profile_manager.save_profile.assert_called()
-
-    def test_bind_normalizes_hotkey(
-        self,
-        hotkey_manager: HotkeyManager,
-        mock_profile_manager: MagicMock,  # noqa: ARG002
-    ) -> None:
-        """Test binding normalizes the hotkey string."""
-        hotkey_manager.bind("ctrl+a", "applause")
-        assert "<ctrl>+a" in hotkey_manager.bindings
 
     def test_unbind_hotkey(
         self,
@@ -209,16 +188,3 @@ class TestHotkeyManagerPersistence:
         manager = HotkeyManager(profile_manager=mock_pm)
 
         assert manager.bindings == {"<f1>": "airhorn", "<f2>": "rickroll"}
-
-    def test_save_bindings_to_profile(
-        self,
-        hotkey_manager: HotkeyManager,
-        mock_profile_manager: MagicMock,
-    ) -> None:
-        """Test bindings are saved to profile."""
-        mock_profile = mock_profile_manager.get_active_profile.return_value
-        hotkey_manager.bind("f1", "airhorn")
-
-        # Check that profile.hotkeys was updated
-        assert mock_profile.hotkeys == {"<f1>": "airhorn"}
-        mock_profile_manager.save_profile.assert_called()

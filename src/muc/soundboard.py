@@ -1,4 +1,3 @@
-# Copyright (c) 2025. All rights reserved.
 """Soundboard with hotkey bindings for playing audio files."""
 
 import random

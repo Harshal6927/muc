@@ -7,6 +7,7 @@ dependencies = [
     "pynput>=1.7.6",
     "rich-click>=1.9.4",
     "loguru>=0.7.3",
+    "textual>=8.2.8",
 ]
 description = "Play audio through your microphone in games using hotkeys"
 name = "muc"

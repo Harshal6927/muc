@@ -1,4 +1,3 @@
-# Copyright (c) 2025. All rights reserved.
 """Custom hotkey management for MUC Soundboard."""
 
 from typing import TYPE_CHECKING, ClassVar

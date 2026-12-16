@@ -1,4 +1,3 @@
-# Copyright (c) 2025. All rights reserved.
 # ruff: noqa: DOC201, DOC402
 """Unit tests for the queue manager module."""
 
@@ -33,13 +32,10 @@ class TestQueueOperations:
         assert count == 3
         assert queue_manager.size() == 3
 
-    def test_add_single_sound(self, queue_manager: QueueManager) -> None:
-        """Test adding a single sound."""
-        queue_manager.add("airhorn")
-        assert queue_manager.size() == 1
-
     def test_next_returns_and_removes(self, queue_manager: QueueManager) -> None:
-        """Test next() returns first item and removes it."""
+        """Test next() returns first item, removes it, and returns None when empty."""
+        assert queue_manager.next() is None
+
         queue_manager.add("airhorn", "rickroll")
 
         first = queue_manager.next()
@@ -49,9 +45,6 @@ class TestQueueOperations:
         second = queue_manager.next()
         assert second == "rickroll"
         assert queue_manager.size() == 0
-
-    def test_next_empty_returns_none(self, queue_manager: QueueManager) -> None:
-        """Test next() returns None on empty queue."""
         assert queue_manager.next() is None
 
     def test_peek_returns_copy(self, queue_manager: QueueManager) -> None:
@@ -69,13 +62,6 @@ class TestQueueOperations:
         assert count == 3
         assert queue_manager.is_empty()
 
-    def test_is_empty(self, queue_manager: QueueManager) -> None:
-        """Test is_empty() check."""
-        assert queue_manager.is_empty() is True
-
-        queue_manager.add("airhorn")
-        assert queue_manager.is_empty() is False
-
     def test_shuffle(self, queue_manager: QueueManager) -> None:
         """Test shuffle() randomizes order."""
         # Add many items to reduce chance of same order
@@ -90,21 +76,26 @@ class TestQueueOperations:
         assert sorted(shuffled) == sorted(original)
         assert queue_manager.size() == 20
 
-    def test_remove_sound(self, queue_manager: QueueManager) -> None:
-        """Test removing specific sound from queue."""
+    @pytest.mark.parametrize(
+        ("target", "expected_removed", "expected_remaining"),
+        [
+            ("airhorn", 2, ["rickroll", "explosion"]),
+            ("nonexistent", 0, ["airhorn", "rickroll", "airhorn", "explosion"]),
+        ],
+    )
+    def test_remove_sound(
+        self,
+        queue_manager: QueueManager,
+        target: str,
+        expected_removed: int,
+        expected_remaining: list[str],
+    ) -> None:
+        """Test removing existing or nonexistent sound from queue."""
         queue_manager.add("airhorn", "rickroll", "airhorn", "explosion")
 
-        removed = queue_manager.remove("airhorn")
-        assert removed == 2
-
-        items = queue_manager.peek()
-        assert items == ["rickroll", "explosion"]
-
-    def test_remove_nonexistent_sound(self, queue_manager: QueueManager) -> None:
-        """Test removing nonexistent sound returns 0."""
-        queue_manager.add("airhorn")
-        removed = queue_manager.remove("nonexistent")
-        assert removed == 0
+        removed = queue_manager.remove(target)
+        assert removed == expected_removed
+        assert queue_manager.peek() == expected_remaining
 
 
 class TestPlaylistOperations:
@@ -124,53 +115,48 @@ class TestPlaylistOperations:
         result = queue_manager.save_playlist("empty")
         assert result is False
 
-    def test_load_playlist_replace(self, queue_manager: QueueManager) -> None:
-        """Test loading playlist replaces queue."""
-        # Setup playlist
+    @pytest.mark.parametrize(
+        ("playlist_name", "append", "expected_result", "expected_queue"),
+        [
+            ("gaming", False, True, ["airhorn", "rickroll"]),
+            ("gaming", True, True, ["explosion", "airhorn", "rickroll"]),
+            ("nonexistent", False, False, ["explosion"]),
+        ],
+    )
+    def test_load_playlist(
+        self,
+        queue_manager: QueueManager,
+        playlist_name: str,
+        append: bool,
+        expected_result: bool,
+        expected_queue: list[str],
+    ) -> None:
+        """Test loading existing (replace/append) and nonexistent playlists."""
         queue_manager.add("airhorn", "rickroll")
         queue_manager.save_playlist("gaming")
         queue_manager.clear()
 
-        # Add different sounds
         queue_manager.add("explosion")
 
-        # Load should replace
-        result = queue_manager.load_playlist("gaming")
-        assert result is True
-        assert queue_manager.peek() == ["airhorn", "rickroll"]
+        result = queue_manager.load_playlist(playlist_name, append=append)
+        assert result is expected_result
+        assert queue_manager.peek() == expected_queue
 
-    def test_load_playlist_append(self, queue_manager: QueueManager) -> None:
-        """Test loading playlist with append."""
-        # Setup playlist
-        queue_manager.add("airhorn", "rickroll")
-        queue_manager.save_playlist("gaming")
-        queue_manager.clear()
-
-        # Add different sounds
-        queue_manager.add("explosion")
-
-        # Load with append
-        queue_manager.load_playlist("gaming", append=True)
-        assert queue_manager.peek() == ["explosion", "airhorn", "rickroll"]
-
-    def test_load_nonexistent_playlist(self, queue_manager: QueueManager) -> None:
-        """Test loading nonexistent playlist returns False."""
-        result = queue_manager.load_playlist("nonexistent")
-        assert result is False
-
-    def test_delete_playlist(self, queue_manager: QueueManager) -> None:
-        """Test deleting a playlist."""
+    @pytest.mark.parametrize(
+        ("target", "expected"),
+        [
+            ("gaming", True),
+            ("nonexistent", False),
+        ],
+    )
+    def test_delete_playlist(self, queue_manager: QueueManager, target: str, expected: bool) -> None:
+        """Test deleting an existing or nonexistent playlist."""
         queue_manager.add("airhorn")
         queue_manager.save_playlist("gaming")
 
-        result = queue_manager.delete_playlist("gaming")
-        assert result is True
-        assert "gaming" not in queue_manager.playlists
-
-    def test_delete_nonexistent_playlist(self, queue_manager: QueueManager) -> None:
-        """Test deleting nonexistent playlist returns False."""
-        result = queue_manager.delete_playlist("nonexistent")
-        assert result is False
+        result = queue_manager.delete_playlist(target)
+        assert result is expected
+        assert target not in queue_manager.playlists
 
     def test_list_playlists(self, queue_manager: QueueManager) -> None:
         """Test listing playlists with sizes."""
@@ -184,45 +170,47 @@ class TestPlaylistOperations:
         playlists = queue_manager.list_playlists()
         assert playlists == {"gaming": 2, "effects": 1}
 
-    def test_get_playlist(self, queue_manager: QueueManager) -> None:
-        """Test getting playlist contents."""
+    @pytest.mark.parametrize(
+        ("target", "expected"),
+        [
+            ("gaming", ["airhorn", "rickroll"]),
+            ("nonexistent", None),
+        ],
+    )
+    def test_get_playlist(self, queue_manager: QueueManager, target: str, expected: list[str] | None) -> None:
+        """Test getting existing or nonexistent playlist contents."""
         queue_manager.add("airhorn", "rickroll")
         queue_manager.save_playlist("gaming")
 
-        sounds = queue_manager.get_playlist("gaming")
-        assert sounds == ["airhorn", "rickroll"]
+        assert queue_manager.get_playlist(target) == expected
 
-    def test_get_nonexistent_playlist(self, queue_manager: QueueManager) -> None:
-        """Test getting nonexistent playlist returns None."""
-        sounds = queue_manager.get_playlist("nonexistent")
-        assert sounds is None
-
-    def test_rename_playlist(self, queue_manager: QueueManager) -> None:
-        """Test renaming a playlist."""
+    @pytest.mark.parametrize(
+        ("old_name", "new_name", "expected"),
+        [
+            ("old_name", "new_name", True),
+            ("nonexistent", "new_name", False),
+            ("old_name", "existing", False),
+        ],
+    )
+    def test_rename_playlist(
+        self,
+        queue_manager: QueueManager,
+        old_name: str,
+        new_name: str,
+        expected: bool,
+    ) -> None:
+        """Test renaming playlists for valid, nonexistent, and colliding targets."""
         queue_manager.add("airhorn")
         queue_manager.save_playlist("old_name")
-
-        result = queue_manager.rename_playlist("old_name", "new_name")
-        assert result is True
-        assert "old_name" not in queue_manager.playlists
-        assert "new_name" in queue_manager.playlists
-
-    def test_rename_nonexistent_playlist(self, queue_manager: QueueManager) -> None:
-        """Test renaming nonexistent playlist fails."""
-        result = queue_manager.rename_playlist("nonexistent", "new_name")
-        assert result is False
-
-    def test_rename_to_existing_name_fails(self, queue_manager: QueueManager) -> None:
-        """Test renaming to existing name fails."""
-        queue_manager.add("airhorn")
-        queue_manager.save_playlist("playlist1")
-
         queue_manager.clear()
         queue_manager.add("rickroll")
-        queue_manager.save_playlist("playlist2")
+        queue_manager.save_playlist("existing")
 
-        result = queue_manager.rename_playlist("playlist1", "playlist2")
-        assert result is False
+        result = queue_manager.rename_playlist(old_name, new_name)
+        assert result is expected
+        if expected:
+            assert old_name not in queue_manager.playlists
+            assert new_name in queue_manager.playlists
 
 
 class TestPlaylistPersistence:
@@ -324,26 +312,3 @@ class TestQueuePersistence:
 
         manager = QueueManager(playlists_file=temp_playlists_file)
         assert manager.is_empty() is True
-
-
-class TestThreadSafety:
-    """Tests for thread-safe operations."""
-
-    def test_add_is_thread_safe(self, queue_manager: QueueManager) -> None:
-        """Test add uses lock."""
-        # This test just verifies the lock is used
-        # Full thread safety would require concurrent tests
-        queue_manager.add("airhorn")
-        assert queue_manager.size() == 1
-
-    def test_next_is_thread_safe(self, queue_manager: QueueManager) -> None:
-        """Test next uses lock."""
-        queue_manager.add("airhorn")
-        result = queue_manager.next()
-        assert result == "airhorn"
-
-    def test_peek_is_thread_safe(self, queue_manager: QueueManager) -> None:
-        """Test peek uses lock."""
-        queue_manager.add("airhorn")
-        items = queue_manager.peek()
-        assert items == ["airhorn"]

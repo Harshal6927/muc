@@ -1,4 +1,3 @@
-# Copyright (c) 2025. All rights reserved.
 """Playback and device CLI commands for MUC Soundboard."""
 
 from __future__ import annotations
@@ -244,32 +243,11 @@ def listen(ctx: click.Context, quit_key: str) -> None:
 @click.command()
 @click.pass_context
 def interactive(ctx: click.Context) -> None:
-    """Launch interactive menu mode.
-
-    Provides a visual text-based menu for exploring and using the soundboard.
-    Includes search, status display, and all soundboard features.
-    """
-    from muc.interactive_menu import InteractiveMenu
+    """Launch the interactive Textual TUI."""
+    from muc.tui import run_tui
 
     app = get_app_context(ctx)
-    soundboard = app.soundboard
-    audio_manager = app.audio_manager
-
-    if not soundboard.sounds:
-        app.console.print("[red]✗[/red] No sounds found.")
-        app.console.print(f"[dim]Add audio files to: {soundboard.sounds_dir}[/dim]")
-        sys.exit(1)
-
-    soundboard.setup_hotkeys()
-
-    menu = InteractiveMenu(
-        app.console,
-        soundboard,
-        audio_manager,
-        metadata_manager=app.metadata_manager,
-        profile_manager=app.profile_manager,
-    )
-    menu.run()
+    run_tui(app)
 
 
 def register_commands(cli_group: click.Group) -> None:

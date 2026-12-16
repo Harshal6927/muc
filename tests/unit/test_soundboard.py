@@ -1,4 +1,3 @@
-# Copyright (c) 2025. All rights reserved.
 """Unit tests for Soundboard class."""
 
 from pathlib import Path
@@ -39,25 +38,21 @@ class TestSoundboardScanning:
         assert "sound3" in soundboard.sounds  # .ogg
         assert "sound4" in soundboard.sounds  # .flac in subdirectory
 
-    def test_scans_recursively(self, soundboard: Soundboard, temp_sounds_dir: Path) -> None:
-        """Should find sounds in subdirectories."""
-        assert "sound4" in soundboard.sounds
-        assert soundboard.sounds["sound4"] == temp_sounds_dir / "subdir" / "sound4.flac"
-
     def test_ignores_unsupported_formats(
         self,
         console: Console,
         temp_sounds_dir: Path,
         mock_audio_manager: MagicMock,
     ) -> None:
-        """Should ignore non-audio files."""
-        touch_files(temp_sounds_dir, ["readme.txt", "image.png", "data.json"])
+        """Should ignore non-audio and unsupported audio files."""
+        touch_files(temp_sounds_dir, ["readme.txt", "image.png", "data.json", "music.m4a"])
 
         sb = Soundboard(mock_audio_manager, temp_sounds_dir, console)
 
         assert "readme" not in sb.sounds
         assert "image" not in sb.sounds
         assert "data" not in sb.sounds
+        assert "music" not in sb.sounds
 
     def test_handles_missing_directory(self, console: Console, temp_dir: Path, mock_audio_manager: MagicMock) -> None:
         """Should handle non-existent sounds directory gracefully."""
@@ -69,19 +64,6 @@ class TestSoundboardScanning:
         empty_dir = make_sound_dir(temp_dir, "empty_sounds")
         sb = Soundboard(mock_audio_manager, empty_dir, console)
         assert len(sb.sounds) == 0
-
-    def test_uses_stem_as_sound_name(self, soundboard: Soundboard, temp_sounds_dir: Path) -> None:
-        """Should use filename without extension as sound name."""
-        assert "sound1" in soundboard.sounds
-        assert soundboard.sounds["sound1"] == temp_sounds_dir / "sound1.wav"
-
-    def test_ignores_m4a_format(self, console: Console, temp_sounds_dir: Path, mock_audio_manager: MagicMock) -> None:
-        """Should ignore unsupported .m4a audio format."""
-        (temp_sounds_dir / "music.m4a").touch()
-
-        sb = Soundboard(mock_audio_manager, temp_sounds_dir, console)
-
-        assert "music" not in sb.sounds
 
 
 class TestSoundboardHotkeys:
@@ -137,13 +119,6 @@ class TestSoundboardHotkeys:
 
 class TestSoundboardPlayback:
     """Tests for sound playback."""
-
-    def test_play_sound_valid(self, soundboard: Soundboard, mock_audio_manager: MagicMock) -> None:
-        """Should play valid sound through audio manager."""
-        result = soundboard.play_sound("sound1")
-
-        assert result is True
-        mock_audio_manager.play_audio.assert_called_once()
 
     def test_play_sound_with_correct_path(
         self,

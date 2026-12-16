@@ -1,0 +1,201 @@
+/* MUC Soundboard Textual TUI Stylesheet */
+
+Screen {
+    background: $surface;
+}
+
+Header {
+    dock: top;
+}
+
+Footer {
+    dock: bottom;
+}
+
+#status-bar {
+    dock: top;
+    height: 3;
+    background: $panel;
+    border-bottom: solid $primary-darken-2;
+    padding: 0 1;
+    layout: horizontal;
+    align-vertical: middle;
+}
+
+#status-info {
+    width: 1fr;
+    height: 100%;
+    content-align: left middle;
+}
+
+#status-actions {
+    width: auto;
+    height: 100%;
+    align-vertical: middle;
+}
+
+#status-actions Button {
+    min-width: 7;
+    margin-left: 1;
+    height: 1;
+    border: none;
+}
+
+TabbedContent {
+    height: 1fr;
+}
+
+TabPane {
+    padding: 1;
+    height: 1fr;
+}
+
+.toolbar {
+    height: auto;
+    margin-bottom: 1;
+    align-vertical: middle;
+}
+
+.toolbar > * {
+    margin-right: 1;
+}
+
+.toolbar Input {
+    width: 1fr;
+}
+
+.toolbar Select {
+    width: 24;
+}
+
+.action-bar {
+    height: auto;
+    margin-top: 1;
+    align-vertical: middle;
+}
+
+.action-bar Button {
+    min-width: 6;
+    padding: 0 1;
+    margin-right: 1;
+}
+
+DataTable {
+    height: 1fr;
+    border: solid $primary-darken-3;
+}
+
+.split-panes {
+    height: 1fr;
+}
+
+.split-left {
+    width: 1fr;
+    height: 100%;
+    padding-right: 1;
+}
+
+.split-right {
+    width: 1fr;
+    height: 100%;
+    padding-left: 1;
+}
+
+.pane-title {
+    text-style: bold;
+    color: $accent;
+    margin-bottom: 1;
+}
+
+.form-grid {
+    height: auto;
+    padding: 1;
+    border: solid $primary-darken-3;
+    background: $panel;
+    margin-bottom: 1;
+}
+
+.form-row {
+    height: auto;
+    margin-bottom: 1;
+    align-vertical: middle;
+}
+
+.form-label {
+    width: 18;
+    content-align: left middle;
+}
+
+.form-row Input {
+    width: 1fr;
+}
+
+.form-row Select {
+    width: 1fr;
+}
+
+.stats-box {
+    height: auto;
+    padding: 1;
+    border: solid $primary-darken-3;
+    background: $panel;
+    margin-bottom: 1;
+}
+
+.hint-text {
+    color: $text-muted;
+    margin-top: 1;
+}
+
+.listening-active {
+    background: $success-darken-2;
+    color: $text;
+}
+
+.status-ok {
+    color: $success;
+}
+
+.status-warn {
+    color: $warning;
+}
+
+.status-error {
+    color: $error;
+}
+
+/* Modal Dialogs */
+ModalScreen {
+    align: center middle;
+}
+
+.modal-dialog {
+    width: 64;
+    max-width: 90%;
+    height: auto;
+    max-height: 85%;
+    background: $panel;
+    border: thick $primary;
+    padding: 1 2;
+}
+
+.modal-title {
+    text-style: bold;
+    color: $accent;
+    margin-bottom: 1;
+}
+
+.modal-body {
+    height: auto;
+    margin-bottom: 1;
+}
+
+.modal-buttons {
+    height: auto;
+    align-horizontal: right;
+    margin-top: 1;
+}
+
+.modal-buttons Button {
+    margin-left: 1;
+}

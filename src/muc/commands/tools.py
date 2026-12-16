@@ -1,4 +1,3 @@
-# Copyright (c) 2025. All rights reserved.
 """Audio download, trimming, and normalization CLI commands."""
 
 from __future__ import annotations

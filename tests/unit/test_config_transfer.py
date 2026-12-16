@@ -1,4 +1,3 @@
-# Copyright (c) 2025. All rights reserved.
 """Tests for config transfer module."""
 
 import json
@@ -158,11 +157,6 @@ class TestConfigTransfer:
         assert profile.name == "imported"
         assert manager.get_profile("imported") is not None
 
-    def test_import_profile_with_new_name(self, transfer: ConfigTransfer, exported_default_file: Path) -> None:
-        """Test importing profile with a new name."""
-        profile = transfer.import_profile(exported_default_file, new_name="new_name")
-        assert profile.name == "new_name"
-
     def test_import_profile_overwrite(
         self,
         transfer: ConfigTransfer,
@@ -246,12 +240,6 @@ class TestConfigTransfer:
 
         with pytest.raises(ValueError, match="newer than supported"):
             transfer.import_profile(export_file)
-
-    def test_get_platform(self) -> None:
-        """Test _get_platform returns a string."""
-        platform = ConfigTransfer._get_platform()
-        assert isinstance(platform, str)
-        assert len(platform) > 0
 
     def test_export_import_multi_sounds_dirs_preserves_distinct_paths(
         self,

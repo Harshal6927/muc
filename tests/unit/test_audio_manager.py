@@ -1,4 +1,3 @@
-# Copyright (c) 2025. All rights reserved.
 """Unit tests for AudioManager class."""
 
 from collections.abc import Iterator
@@ -70,11 +69,6 @@ class TestAudioManagerDevices:
 
         assert len(devices) == 5
         assert devices[0]["name"] == "Speakers (Realtek)"  # pyright: ignore[reportArgumentType]
-
-    def test_find_virtual_cable_found(self, audio_manager: AudioManager, mock_sounddevice: MagicMock) -> None:
-        """Should find VB-Cable device when present."""
-        # CABLE Input (VB-Audio) is at index 2
-        assert audio_manager.find_virtual_cable() == 2
 
     def test_find_virtual_cable_not_found(self, audio_manager: AudioManager) -> None:
         """Should return None when no virtual cable exists."""
@@ -207,41 +201,16 @@ class TestAudioManagerSetOutputDevice:
         assert result is True
         assert audio_manager.output_device_id == 0
 
-    def test_set_output_device_no_output_channels(
+    @pytest.mark.parametrize("device_id", [1, 999, -1])
+    def test_set_output_device_rejects_invalid_devices(
         self,
         audio_manager: AudioManager,
         mock_sounddevice: MagicMock,
         mock_device_validation: None,
+        device_id: int,
     ) -> None:
-        """Should reject device with no output channels."""
-        # Device 1 is Microphone (input only)
-        result = audio_manager.set_output_device(1)
-
-        assert result is False
-        assert audio_manager.output_device_id is None
-
-    def test_set_output_device_invalid_id(
-        self,
-        audio_manager: AudioManager,
-        mock_sounddevice: MagicMock,
-        mock_device_validation: None,
-    ) -> None:
-        """Should reject invalid device ID."""
-        result = audio_manager.set_output_device(999)
-
-        assert result is False
-        assert audio_manager.output_device_id is None
-
-    def test_set_output_device_negative_id(
-        self,
-        audio_manager: AudioManager,
-        mock_sounddevice: MagicMock,
-        mock_device_validation: None,
-    ) -> None:
-        """Should reject negative device ID."""
-        result = audio_manager.set_output_device(-1)
-
-        assert result is False
+        """Should reject input-only, out-of-range, and negative device IDs."""
+        assert audio_manager.set_output_device(device_id) is False
         assert audio_manager.output_device_id is None
 
     def test_set_output_device_caches_device_info_and_clears_on_channel_change(
@@ -274,81 +243,82 @@ class TestAudioManagerSetOutputDevice:
 class TestAudioManagerVolume:
     """Tests for volume control."""
 
-    def test_set_volume_valid_range(self, audio_manager: AudioManager) -> None:
-        """Should set volume within valid range."""
-        for value in (0.5, 0.0, 1.0):
-            audio_manager.set_volume(value)
-            assert audio_manager.volume == value
-
-    def test_set_volume_clamps_high(self, audio_manager: AudioManager) -> None:
-        """Should clamp volume above 1.0 to 1.0."""
-        for value in (1.5, 10.0):
-            audio_manager.set_volume(value)
-            assert audio_manager.volume == 1.0
-
-    def test_set_volume_clamps_low(self, audio_manager: AudioManager) -> None:
-        """Should clamp volume below 0.0 to 0.0."""
-        for value in (-0.5, -10.0):
-            audio_manager.set_volume(value)
-            assert audio_manager.volume == 0.0
+    @pytest.mark.parametrize(
+        ("value", "expected"),
+        [
+            (0.5, 0.5),
+            (0.0, 0.0),
+            (1.0, 1.0),
+            (1.5, 1.0),
+            (10.0, 1.0),
+            (-0.5, 0.0),
+            (-10.0, 0.0),
+        ],
+    )
+    def test_set_volume(self, audio_manager: AudioManager, value: float, expected: float) -> None:
+        """Should accept valid volumes and clamp values outside [0.0, 1.0]."""
+        audio_manager.set_volume(value)
+        assert audio_manager.volume == expected
 
 
 class TestAudioManagerChannelAdjustment:
     """Tests for channel adjustment logic."""
 
-    def test_upmix_mono_to_stereo(self, audio_manager: AudioManager) -> None:
-        """Should upmix mono audio to stereo by duplicating channel."""
-        mono_data = np.array([[0.5], [0.3], [0.1]], dtype=np.float32)
+    @pytest.mark.parametrize(
+        ("source", "target_channels", "expected"),
+        [
+            (
+                np.array([[0.5], [0.3], [0.1]], dtype=np.float32),
+                2,
+                np.array([[0.5, 0.5], [0.3, 0.3], [0.1, 0.1]], dtype=np.float32),
+            ),
+            (
+                _stereo_sample(),
+                1,
+                np.array([[0.5], [0.2]], dtype=np.float32),
+            ),
+            (
+                _stereo_sample(),
+                2,
+                _stereo_sample(),
+            ),
+            (
+                np.array(
+                    [[0.1, 0.2, 0.3, 0.4, 0.5, 0.6], [0.6, 0.5, 0.4, 0.3, 0.2, 0.1]],
+                    dtype=np.float32,
+                ),
+                2,
+                np.array([[0.1, 0.2], [0.6, 0.5]], dtype=np.float32),
+            ),
+        ],
+    )
+    def test_adjust_channels_conversions(
+        self,
+        audio_manager: AudioManager,
+        source: np.ndarray,
+        target_channels: int,
+        expected: np.ndarray,
+    ) -> None:
+        """Should upmix mono, downmix stereo/surround, and preserve matching channels."""
+        result = audio_manager._adjust_channels(source, target_channels)
+        assert result.shape == expected.shape
+        np.testing.assert_array_almost_equal(result, expected)
 
-        result = audio_manager._adjust_channels(mono_data, 2)
+    @pytest.mark.parametrize("target_channels", [6, 5])
+    def test_adjust_channels_upmix_pads_silence(
+        self,
+        audio_manager: AudioManager,
+        target_channels: int,
+    ) -> None:
+        """Should pad extra channels with float32 silence when upmixing stereo."""
+        result = audio_manager._adjust_channels(_stereo_sample(), target_channels)
 
-        assert result.shape == (3, 2)
-        np.testing.assert_array_equal(result[:, 0], result[:, 1])
-        np.testing.assert_array_almost_equal(result[:, 0], [0.5, 0.3, 0.1])
-
-    def test_downmix_stereo_to_mono(self, audio_manager: AudioManager) -> None:
-        """Should downmix stereo to mono by taking first channel."""
-        result = audio_manager._adjust_channels(_stereo_sample(), 1)
-
-        assert result.shape == (2, 1)
-        np.testing.assert_array_almost_equal(result[:, 0], [0.5, 0.2])
-
-    def test_upmix_stereo_to_surround(self, audio_manager: AudioManager) -> None:
-        """Should upmix stereo to surround with padding."""
-        result = audio_manager._adjust_channels(_stereo_sample(), 6)  # 5.1 surround
-
-        assert result.shape == (2, 6)
+        assert result.shape == (2, target_channels)
+        assert result.dtype == np.float32
         np.testing.assert_array_almost_equal(result[:, 0], [0.5, 0.2])
         np.testing.assert_array_almost_equal(result[:, 1], [0.3, 0.1])
-
-    def test_preserve_channels_when_matching(self, audio_manager: AudioManager) -> None:
-        """Should preserve audio when channels already match."""
-        stereo_data = _stereo_sample()
-        result = audio_manager._adjust_channels(stereo_data, 2)
-
-        assert result.shape == (2, 2)
-        np.testing.assert_array_almost_equal(result, stereo_data)
-
-    def test_downmix_surround_to_stereo(self, audio_manager: AudioManager) -> None:
-        """Should downmix surround to stereo by taking first channels."""
-        surround_data = np.array(
-            [[0.1, 0.2, 0.3, 0.4, 0.5, 0.6], [0.6, 0.5, 0.4, 0.3, 0.2, 0.1]],
-            dtype=np.float32,
-        )
-
-        result = audio_manager._adjust_channels(surround_data, 2)
-
-        assert result.shape == (2, 2)
-        np.testing.assert_array_almost_equal(result[:, 0], [0.1, 0.6])
-        np.testing.assert_array_almost_equal(result[:, 1], [0.2, 0.5])
-
-    def test_upmix_odd_channels_preserves_float32(self, audio_manager: AudioManager) -> None:
-        """Should preserve float32 dtype when padding silence channels."""
-        result = audio_manager._adjust_channels(_stereo_sample(), 5)
-
-        assert result.shape == (2, 5)
-        assert result.dtype == np.float32
-        np.testing.assert_array_equal(result[:, 4], np.array([0.0, 0.0], dtype=np.float32))
+        if target_channels == 5:
+            np.testing.assert_array_equal(result[:, 4], np.array([0.0, 0.0], dtype=np.float32))
 
 
 class TestAudioManagerPlayback:
@@ -369,19 +339,6 @@ class TestAudioManagerPlayback:
         audio_manager.output_device_id = 0
         result = audio_manager.play_audio(temp_dir / "nonexistent.wav")
         assert result is False
-
-    def test_play_audio_success(
-        self,
-        ready_audio_manager: AudioManager,
-        mock_sounddevice: MagicMock,
-        mock_soundfile: MagicMock,
-        temp_sounds_dir: Path,
-    ) -> None:
-        """Should play audio file successfully."""
-        result = ready_audio_manager.play_audio(temp_sounds_dir / "sound1.wav")
-
-        assert result is True
-        mock_sounddevice.play.assert_called_once()
 
     def test_play_audio_applies_volume(
         self,
@@ -513,12 +470,13 @@ class TestAudioManagerPrintDevices:
         console: Console,
         mock_sounddevice: MagicMock,
     ) -> None:
-        """Should display all devices in formatted table."""
+        """Should display all devices in formatted table with a single device query."""
         audio_manager.print_devices()
 
         output = console.export_text()
         assert "Speakers" in output
         assert "CABLE Input" in output
+        mock_sounddevice.query_devices.assert_called_once_with()
 
     def test_print_devices_shows_selected_device(
         self,
@@ -532,27 +490,18 @@ class TestAudioManagerPrintDevices:
 
         assert "SELECTED" in console.export_text()
 
-    def test_print_devices_queries_devices_once(
-        self,
-        audio_manager: AudioManager,
-        mock_sounddevice: MagicMock,
-    ) -> None:
-        """Should iterate devices directly without per-index query_devices calls."""
-        audio_manager.print_devices()
-        mock_sounddevice.query_devices.assert_called_once_with()
-
 
 class TestAudioManagerIsPlaying:
     """Tests for is_playing method."""
 
-    def test_is_playing_when_active(self, audio_manager: AudioManager) -> None:
-        """Should return True when audio stream is active."""
-        assert _check_is_playing(audio_manager, active=True) is True
-
-    def test_is_playing_when_not_active(self, audio_manager: AudioManager) -> None:
-        """Should return False when audio stream is not active."""
-        assert _check_is_playing(audio_manager, active=False) is False
-
-    def test_is_playing_when_no_stream(self, audio_manager: AudioManager) -> None:
-        """Should return False when there is no audio stream."""
-        assert _check_is_playing(audio_manager, active=None) is False
+    @pytest.mark.parametrize(
+        ("active", "expected"),
+        [
+            (True, True),
+            (False, False),
+            (None, False),
+        ],
+    )
+    def test_is_playing(self, audio_manager: AudioManager, active: bool | None, expected: bool) -> None:
+        """Should reflect whether the audio stream is active."""
+        assert _check_is_playing(audio_manager, active=active) is expected

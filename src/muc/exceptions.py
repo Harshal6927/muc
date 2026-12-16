@@ -1,4 +1,3 @@
-# Copyright (c) 2025. All rights reserved.
 """Custom exceptions for MUC Soundboard."""
 
 from enum import IntEnum

@@ -1,4 +1,3 @@
-# Copyright (c) 2025. All rights reserved.
 """Unit tests for ScanCache persistent audio validation cache."""
 
 import os

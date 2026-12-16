@@ -1,4 +1,3 @@
-# Copyright (c) 2025. All rights reserved.
 """Configuration export/import functionality for MUC Soundboard."""
 
 import copy

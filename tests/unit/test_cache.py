@@ -1,10 +1,10 @@
-# Copyright (c) 2025. All rights reserved.
 """Tests for the cache module."""
 
 from pathlib import Path
 from unittest.mock import patch
 
 import numpy as np
+import pytest
 
 from muc.cache import CachedAudio, LRUAudioCache
 from tests.helpers import make_cached_audio
@@ -50,15 +50,18 @@ class TestCachedAudio:
 class TestLRUAudioCache:
     """Tests for LRUAudioCache."""
 
-    def test_init_default_size(self) -> None:
-        """Test initialization with default size."""
-        cache = LRUAudioCache()
-        assert cache.max_size_bytes == 100 * 1024 * 1024  # 100 MB
-
-    def test_init_custom_size(self) -> None:
-        """Test initialization with custom size."""
-        cache = LRUAudioCache(max_size_bytes=50 * 1024 * 1024)
-        assert cache.max_size_bytes == 50 * 1024 * 1024
+    @pytest.mark.parametrize(
+        ("max_size_bytes", "expected"),
+        [
+            (None, 100 * 1024 * 1024),
+            (50 * 1024 * 1024, 50 * 1024 * 1024),
+            (0, 0),
+        ],
+    )
+    def test_init_size(self, max_size_bytes: int | None, expected: int) -> None:
+        """Test initialization with default, custom, and zero max sizes."""
+        cache = LRUAudioCache() if max_size_bytes is None else LRUAudioCache(max_size_bytes=max_size_bytes)
+        assert cache.max_size_bytes == expected
 
     def test_put_and_get(self) -> None:
         """Test putting and getting cached audio."""
@@ -166,11 +169,6 @@ class TestLRUAudioCache:
             assert loaded == 0
             assert len(cache) == 0
 
-    def test_init_zero_size(self) -> None:
-        """Test initialization with zero max size is preserved."""
-        cache = LRUAudioCache(max_size_bytes=0)
-        assert cache.max_size_bytes == 0
-
     def test_put_rejects_oversized_without_evicting(self) -> None:
         """Test that oversized entries are rejected without evicting existing items."""
         cache = LRUAudioCache(max_size_bytes=100)
@@ -208,19 +206,3 @@ class TestLRUAudioCache:
             assert str(files[0]) in cache
             assert str(files[1]) not in cache
             assert str(files[2]) in cache
-
-    def test_contains(self) -> None:
-        """Test __contains__ method."""
-        cache = LRUAudioCache()
-        cache.put("test.wav", make_cached_audio(path="test.wav"))
-
-        assert "test.wav" in cache
-        assert "other.wav" not in cache
-
-    def test_len(self) -> None:
-        """Test __len__ method."""
-        cache = LRUAudioCache()
-        assert len(cache) == 0
-
-        _populate_cache(cache, 3)
-        assert len(cache) == 3

@@ -1,4 +1,3 @@
-# Copyright (c) 2025. All rights reserved.
 # ruff: noqa: DOC201, DOC402
 """Unit tests for the metadata module."""
 
@@ -31,8 +30,8 @@ def metadata_manager(temp_metadata_file: Path) -> MetadataManager:
 class TestSoundMetadata:
     """Tests for SoundMetadata dataclass."""
 
-    def test_default_values(self) -> None:
-        """Test default values for SoundMetadata."""
+    def test_default_round_trip(self) -> None:
+        """Test default values, to_dict with None last_played, and from_dict with empty dict."""
         meta = SoundMetadata()
         assert meta.tags == []
         assert meta.volume == 1.0
@@ -40,8 +39,18 @@ class TestSoundMetadata:
         assert meta.play_count == 0
         assert meta.last_played is None
 
-    def test_to_dict(self) -> None:
-        """Test to_dict serialization."""
+        data = meta.to_dict()
+        assert data["last_played"] is None
+
+        restored = SoundMetadata.from_dict({})
+        assert restored.tags == []
+        assert restored.volume == 1.0
+        assert restored.favorite is False
+        assert restored.play_count == 0
+        assert restored.last_played is None
+
+    def test_populated_round_trip(self) -> None:
+        """Test to_dict serialization and from_dict deserialization with populated fields."""
         now = datetime.now(tz=UTC)
         meta = SoundMetadata(
             tags=["meme", "loud"],
@@ -58,37 +67,20 @@ class TestSoundMetadata:
         assert data["play_count"] == 42
         assert data["last_played"] == now.isoformat()
 
-    def test_to_dict_none_last_played(self) -> None:
-        """Test to_dict with None last_played."""
-        meta = SoundMetadata()
-        data = meta.to_dict()
-        assert data["last_played"] is None
-
-    def test_from_dict(self) -> None:
-        """Test from_dict deserialization."""
-        data = {
-            "tags": ["effect", "gaming"],
-            "volume": 1.5,
-            "favorite": True,
-            "play_count": 100,
-            "last_played": "2025-11-25T10:30:00+00:00",
-        }
-        meta = SoundMetadata.from_dict(data)
-
-        assert meta.tags == ["effect", "gaming"]
-        assert meta.volume == 1.5
-        assert meta.favorite is True
-        assert meta.play_count == 100
-        assert meta.last_played is not None
-
-    def test_from_dict_with_defaults(self) -> None:
-        """Test from_dict with minimal data uses defaults."""
-        meta = SoundMetadata.from_dict({})
-        assert meta.tags == []
-        assert meta.volume == 1.0
-        assert meta.favorite is False
-        assert meta.play_count == 0
-        assert meta.last_played is None
+        restored = SoundMetadata.from_dict(
+            {
+                "tags": ["effect", "gaming"],
+                "volume": 1.5,
+                "favorite": True,
+                "play_count": 100,
+                "last_played": "2025-11-25T10:30:00+00:00",
+            },
+        )
+        assert restored.tags == ["effect", "gaming"]
+        assert restored.volume == 1.5
+        assert restored.favorite is True
+        assert restored.play_count == 100
+        assert restored.last_played is not None
 
 
 class TestMetadataManager:
@@ -107,9 +99,10 @@ class TestMetadataManager:
         assert "new_sound" in metadata_manager.sounds
 
     def test_add_tag(self, metadata_manager: MetadataManager) -> None:
-        """Test adding tags to a sound."""
-        assert metadata_manager.add_tag("airhorn", "meme") is True
+        """Test adding tags, duplicate rejection, and lowercase normalization."""
+        assert metadata_manager.add_tag("airhorn", "MEME") is True
         assert metadata_manager.add_tag("airhorn", "loud") is True
+        assert metadata_manager.add_tag("airhorn", "meme") is False
 
         meta = metadata_manager.get_metadata("airhorn")
         assert "meme" in meta.tags
@@ -117,31 +110,17 @@ class TestMetadataManager:
         assert "meme" in metadata_manager.all_tags
         assert "loud" in metadata_manager.all_tags
 
-    def test_add_duplicate_tag_returns_false(self, metadata_manager: MetadataManager) -> None:
-        """Test adding duplicate tag returns False."""
-        metadata_manager.add_tag("airhorn", "meme")
-        assert metadata_manager.add_tag("airhorn", "meme") is False
-
-    def test_add_tag_normalizes_case(self, metadata_manager: MetadataManager) -> None:
-        """Test tags are normalized to lowercase."""
-        metadata_manager.add_tag("airhorn", "MEME")
-        meta = metadata_manager.get_metadata("airhorn")
-        assert "meme" in meta.tags
-
     def test_remove_tag(self, metadata_manager: MetadataManager) -> None:
-        """Test removing tags from a sound."""
+        """Test removing existing and nonexistent tags from a sound."""
         metadata_manager.add_tag("airhorn", "meme")
         metadata_manager.add_tag("airhorn", "loud")
 
         assert metadata_manager.remove_tag("airhorn", "meme") is True
+        assert metadata_manager.remove_tag("airhorn", "nonexistent") is False
 
         meta = metadata_manager.get_metadata("airhorn")
         assert "meme" not in meta.tags
         assert "loud" in meta.tags
-
-    def test_remove_nonexistent_tag_returns_false(self, metadata_manager: MetadataManager) -> None:
-        """Test removing nonexistent tag returns False."""
-        assert metadata_manager.remove_tag("airhorn", "nonexistent") is False
 
     def test_get_sounds_by_tag(self, metadata_manager: MetadataManager) -> None:
         """Test filtering sounds by tag."""

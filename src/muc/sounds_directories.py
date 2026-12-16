@@ -1,4 +1,3 @@
-# Copyright (c) 2025. All rights reserved.
 """Multiple sounds directory management for MUC Soundboard."""
 
 from pathlib import Path

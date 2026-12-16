@@ -1,4 +1,3 @@
-# Copyright (c) 2025. All rights reserved.
 """Validation utilities for MUC Soundboard."""
 
 from pathlib import Path

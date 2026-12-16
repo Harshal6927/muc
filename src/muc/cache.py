@@ -1,4 +1,3 @@
-# Copyright (c) 2025. All rights reserved.
 """Audio caching system with LRU eviction."""
 
 from collections import OrderedDict

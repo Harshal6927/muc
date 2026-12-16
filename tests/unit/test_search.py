@@ -1,38 +1,40 @@
-# Copyright (c) 2025. All rights reserved.
 """Tests for the search module."""
 
 import pytest
 
-from muc.search import SearchResult, fuzzy_match, highlight_match, search_sounds
+from muc.search import fuzzy_match, highlight_match, search_sounds
 
 
 class TestFuzzyMatch:
     """Tests for fuzzy_match function."""
 
-    def test_exact_match(self) -> None:
-        """Test exact match returns score of 1.0."""
-        assert fuzzy_match("airhorn", "airhorn") == 1.0
-        assert fuzzy_match("Airhorn", "airhorn") == 1.0  # Case insensitive
-
-    def test_prefix_match(self) -> None:
-        """Test prefix match returns high score."""
-        score = fuzzy_match("air", "airhorn")
-        assert 0.9 < score < 1.0
-
-    def test_contains_match(self) -> None:
-        """Test contains match returns medium-high score."""
-        score = fuzzy_match("horn", "airhorn")
-        assert 0.7 < score < 0.9
-
-    def test_fuzzy_match(self) -> None:
-        """Test fuzzy match for typos."""
-        score = fuzzy_match("airhon", "airhorn")  # Typo
-        assert score > 0.3
-
-    def test_no_match(self) -> None:
-        """Test no match returns low score."""
-        score = fuzzy_match("xyz", "airhorn")
-        assert score < 0.3
+    @pytest.mark.parametrize(
+        ("query", "target", "low", "high", "exact"),
+        [
+            ("airhorn", "airhorn", None, None, 1.0),
+            ("Airhorn", "airhorn", None, None, 1.0),
+            ("air", "airhorn", 0.9, 1.0, None),
+            ("horn", "airhorn", 0.7, 0.9, None),
+            ("airhon", "airhorn", 0.3, 1.01, None),
+            ("xyz", "airhorn", -0.01, 0.3, None),
+        ],
+    )
+    def test_fuzzy_match_scores(
+        self,
+        query: str,
+        target: str,
+        low: float | None,
+        high: float | None,
+        exact: float | None,
+    ) -> None:
+        """Test fuzzy_match scoring across exact, prefix, contains, typo, and non-matching cases."""
+        score = fuzzy_match(query, target)
+        if exact is not None:
+            assert score == exact
+        else:
+            assert low is not None
+            assert high is not None
+            assert low < score < high
 
 
 class TestSearchSounds:
@@ -75,34 +77,30 @@ class TestSearchSounds:
         results = search_sounds("", sample_sounds)
         assert results == []
 
-    def test_exact_match(self, sample_sounds: dict) -> None:
-        """Test exact match is found first."""
-        results = search_sounds("airhorn", sample_sounds)
+    @pytest.mark.parametrize(
+        ("query", "expected_name", "expected_type", "expected_score"),
+        [
+            ("airhorn", "airhorn", "exact", 1.0),
+            ("air", "airhorn", "prefix", None),
+            ("horn", "airhorn", "contains", None),
+            ("rcikroll", "rickroll", "fuzzy", None),
+        ],
+    )
+    def test_match_types(
+        self,
+        sample_sounds: dict,
+        query: str,
+        expected_name: str,
+        expected_type: str,
+        expected_score: float | None,
+    ) -> None:
+        """Test exact, prefix, contains, and fuzzy match types."""
+        results = search_sounds(query, sample_sounds)
         assert len(results) > 0
-        assert results[0].name == "airhorn"
-        assert results[0].match_type == "exact"
-        assert results[0].score == 1.0
-
-    def test_prefix_match(self, sample_sounds: dict) -> None:
-        """Test prefix match is found."""
-        results = search_sounds("air", sample_sounds)
-        assert len(results) > 0
-        assert results[0].name == "airhorn"
-        assert results[0].match_type == "prefix"
-
-    def test_contains_match(self, sample_sounds: dict) -> None:
-        """Test contains match is found."""
-        results = search_sounds("horn", sample_sounds)
-        assert len(results) > 0
-        assert results[0].name == "airhorn"
-        assert results[0].match_type == "contains"
-
-    def test_fuzzy_match(self, sample_sounds: dict) -> None:
-        """Test fuzzy match for typos."""
-        results = search_sounds("rcikroll", sample_sounds)  # Transposed letters
-        assert len(results) > 0
-        assert results[0].name == "rickroll"
-        assert results[0].match_type == "fuzzy"
+        assert results[0].name == expected_name
+        assert results[0].match_type == expected_type
+        if expected_score is not None:
+            assert results[0].score == expected_score
 
     def test_tag_search(self, sample_sounds: dict, sample_tags: dict) -> None:
         """Test search by tag."""
@@ -134,36 +132,14 @@ class TestSearchSounds:
 class TestHighlightMatch:
     """Tests for highlight_match function."""
 
-    def test_highlight_found(self) -> None:
-        """Test highlighting when match is found."""
-        result = highlight_match("airhorn", "air")
-        assert result == "[bold cyan]air[/bold cyan]horn"
-
-    def test_highlight_not_found(self) -> None:
-        """Test when no match is found."""
-        result = highlight_match("airhorn", "xyz")
-        assert result == "airhorn"
-
-    def test_highlight_case_insensitive(self) -> None:
-        """Test case-insensitive highlighting."""
-        result = highlight_match("AirHorn", "air")
-        assert result == "[bold cyan]Air[/bold cyan]Horn"
-
-
-class TestSearchResult:
-    """Tests for SearchResult named tuple."""
-
-    def test_create_result(self) -> None:
-        """Test creating a SearchResult."""
-        result = SearchResult(name="test", score=0.8, match_type="prefix")
-        assert result.name == "test"
-        assert result.score == 0.8
-        assert result.match_type == "prefix"
-
-    def test_result_is_named_tuple(self) -> None:
-        """Test SearchResult is a proper named tuple."""
-        result = SearchResult("test", 0.8, "exact")
-        name, score, match_type = result
-        assert name == "test"
-        assert score == 0.8
-        assert match_type == "exact"
+    @pytest.mark.parametrize(
+        ("text", "query", "expected"),
+        [
+            ("airhorn", "air", "[bold cyan]air[/bold cyan]horn"),
+            ("airhorn", "xyz", "airhorn"),
+            ("AirHorn", "air", "[bold cyan]Air[/bold cyan]Horn"),
+        ],
+    )
+    def test_highlight_match(self, text: str, query: str, expected: str) -> None:
+        """Test highlight_match for found, not found, and case-insensitive cases."""
+        assert highlight_match(text, query) == expected

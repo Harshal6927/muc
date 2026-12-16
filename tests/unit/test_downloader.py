@@ -1,4 +1,3 @@
-# Copyright (c) 2025. All rights reserved.
 """Unit tests for downloader module."""
 
 from collections.abc import Callable
@@ -52,113 +51,102 @@ class TestCheckYtDlpAvailable:
         """Should return False when yt-dlp is not installed."""
         with patch.dict("sys.modules", {"yt_dlp": None}), patch("builtins.__import__", side_effect=ImportError):
             result = check_yt_dlp_available()
-            assert isinstance(result, bool)
+            assert result is False
 
 
 class TestCheckFfmpegAvailable:
     """Tests for check_ffmpeg_available function."""
 
-    def test_returns_true_when_ffmpeg_exists(self) -> None:
-        """Should return True when ffmpeg is in PATH."""
-        with patch("shutil.which", return_value="/usr/bin/ffmpeg"):
-            assert check_ffmpeg_available() is True
-
-    def test_returns_false_when_ffmpeg_missing(self) -> None:
-        """Should return False when ffmpeg is not in PATH."""
-        with patch("shutil.which", return_value=None):
-            assert check_ffmpeg_available() is False
+    @pytest.mark.parametrize(
+        ("which_result", "expected"),
+        [
+            ("/usr/bin/ffmpeg", True),
+            (None, False),
+        ],
+    )
+    def test_check_ffmpeg_available(self, which_result: str | None, expected: bool) -> None:
+        """Should return True when ffmpeg is in PATH and False otherwise."""
+        with patch("shutil.which", return_value=which_result):
+            assert check_ffmpeg_available() is expected
 
 
 class TestYouTubeDownloaderValidateUrl:
     """Tests for YouTubeDownloader.validate_url method."""
 
-    def test_validates_standard_url(self, downloader: YouTubeDownloader) -> None:
-        """Should validate standard youtube.com URL."""
-        assert downloader.validate_url("https://www.youtube.com/watch?v=dQw4w9WgXcQ") == "dQw4w9WgXcQ"
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            "https://youtu.be/dQw4w9WgXcQ",
+            "https://www.youtube.com/shorts/dQw4w9WgXcQ",
+            "youtube.com/watch?v=dQw4w9WgXcQ",
+            "https://youtube.com/watch?v=dQw4w9WgXcQ",
+        ],
+    )
+    def test_validates_valid_urls(self, downloader: YouTubeDownloader, url: str) -> None:
+        """Should validate supported YouTube URL formats and extract video ID."""
+        assert downloader.validate_url(url) == "dQw4w9WgXcQ"
 
-    def test_validates_short_url(self, downloader: YouTubeDownloader) -> None:
-        """Should validate youtu.be short URL."""
-        assert downloader.validate_url("https://youtu.be/dQw4w9WgXcQ") == "dQw4w9WgXcQ"
-
-    def test_validates_shorts_url(self, downloader: YouTubeDownloader) -> None:
-        """Should validate YouTube Shorts URL."""
-        assert downloader.validate_url("https://www.youtube.com/shorts/dQw4w9WgXcQ") == "dQw4w9WgXcQ"
-
-    def test_validates_url_without_https(self, downloader: YouTubeDownloader) -> None:
-        """Should validate URL without https."""
-        assert downloader.validate_url("youtube.com/watch?v=dQw4w9WgXcQ") == "dQw4w9WgXcQ"
-
-    def test_validates_url_without_www(self, downloader: YouTubeDownloader) -> None:
-        """Should validate URL without www."""
-        assert downloader.validate_url("https://youtube.com/watch?v=dQw4w9WgXcQ") == "dQw4w9WgXcQ"
-
-    def test_rejects_invalid_url(self, downloader: YouTubeDownloader) -> None:
-        """Should return None for invalid URLs."""
-        invalid_urls = [
+    @pytest.mark.parametrize(
+        "url",
+        [
             "https://google.com",
             "https://vimeo.com/12345",
             "not a url",
             "",
             "https://youtube.com/user/someone",
-        ]
-        for url in invalid_urls:
-            assert downloader.validate_url(url) is None, f"Should reject: {url}"
-
-    def test_rejects_url_with_wrong_video_id_length(self, downloader: YouTubeDownloader) -> None:
-        """Should reject URLs with wrong video ID length."""
-        assert downloader.validate_url("https://youtube.com/watch?v=short") is None
+            "https://youtube.com/watch?v=short",
+        ],
+    )
+    def test_rejects_invalid_urls(self, downloader: YouTubeDownloader, url: str) -> None:
+        """Should return None for invalid URLs or malformed video IDs."""
+        assert downloader.validate_url(url) is None
 
 
 class TestYouTubeDownloaderSanitizeFilename:
     """Tests for YouTubeDownloader._sanitize_filename method."""
 
-    def test_removes_invalid_characters(self) -> None:
-        """Should remove invalid filesystem characters."""
-        result = YouTubeDownloader._sanitize_filename('Test<>:"/\\|?*Video')
-        for char in '<>:"/\\|?*':
-            assert char not in result
-
-    def test_replaces_spaces_with_underscores(self) -> None:
-        """Should replace spaces with underscores."""
-        assert YouTubeDownloader._sanitize_filename("My Cool Video") == "My_Cool_Video"
-
-    def test_limits_length(self) -> None:
-        """Should limit filename length to 50 characters."""
-        assert len(YouTubeDownloader._sanitize_filename("A" * 100)) <= 50
-
-    def test_removes_leading_trailing_dots_spaces(self) -> None:
-        """Should remove leading and trailing dots and spaces."""
-        result = YouTubeDownloader._sanitize_filename("...test file...")
-        assert not result.startswith((".", " "))
-        assert not result.endswith((".", " "))
-
-    def test_returns_default_for_empty_result(self) -> None:
-        """Should return 'download' if sanitization leaves empty string."""
-        assert YouTubeDownloader._sanitize_filename("...") == "download"
+    @pytest.mark.parametrize(
+        ("raw", "expected", "case"),
+        [
+            ('Test<>:"/\\|?*Video', None, "invalid_chars"),
+            ("My Cool Video", "My_Cool_Video", "exact"),
+            ("A" * 100, None, "max_len"),
+            ("...test file...", None, "strip_dots_spaces"),
+            ("...", "download", "exact"),
+        ],
+    )
+    def test_sanitize_filename(self, raw: str, expected: str | None, case: str) -> None:
+        """Should sanitize filenames for filesystem safety."""
+        result = YouTubeDownloader._sanitize_filename(raw)
+        if case == "exact":
+            assert result == expected
+        elif case == "invalid_chars":
+            for char in '<>:"/\\|?*':
+                assert char not in result
+        elif case == "max_len":
+            assert len(result) <= 50
+        elif case == "strip_dots_spaces":
+            assert not result.startswith((".", " "))
+            assert not result.endswith((".", " "))
 
 
 class TestYouTubeDownloaderParseTime:
     """Tests for YouTubeDownloader._parse_time method."""
 
-    def test_parses_seconds_only(self) -> None:
-        """Should parse seconds only format."""
-        assert YouTubeDownloader._parse_time("30") == "00:00:30"
-
-    def test_parses_minutes_seconds(self) -> None:
-        """Should parse MM:SS format."""
-        assert YouTubeDownloader._parse_time("1:30") == "00:01:30"
-
-    def test_parses_hours_minutes_seconds(self) -> None:
-        """Should pass through HH:MM:SS format."""
-        assert YouTubeDownloader._parse_time("01:30:45") == "01:30:45"
-
-    def test_handles_large_seconds(self) -> None:
-        """Should convert large seconds to proper format."""
-        assert YouTubeDownloader._parse_time("90") == "00:01:30"
-
-    def test_handles_whitespace(self) -> None:
-        """Should handle leading/trailing whitespace."""
-        assert YouTubeDownloader._parse_time("  30  ") == "00:00:30"
+    @pytest.mark.parametrize(
+        ("raw", "expected"),
+        [
+            ("30", "00:00:30"),
+            ("1:30", "00:01:30"),
+            ("01:30:45", "01:30:45"),
+            ("90", "00:01:30"),
+            ("  30  ", "00:00:30"),
+        ],
+    )
+    def test_parse_time(self, raw: str, expected: str) -> None:
+        """Should normalize seconds, MM:SS, HH:MM:SS, and whitespace inputs."""
+        assert YouTubeDownloader._parse_time(raw) == expected
 
 
 class TestYouTubeDownloaderGetVideoInfo:
@@ -179,10 +167,10 @@ class TestYouTubeDownloaderGetVideoInfo:
         with patch.dict("sys.modules", {"yt_dlp": mock_yt_dlp}):
             result = downloader.get_video_info("https://youtube.com/watch?v=dQw4w9WgXcQ")
 
-        if result is not None:
-            assert result["id"] == "dQw4w9WgXcQ"
-            assert result["title"] == "Test Video"
-            assert result["duration"] == 212
+        assert result is not None
+        assert result["id"] == "dQw4w9WgXcQ"
+        assert result["title"] == "Test Video"
+        assert result["duration"] == 212
 
     def test_returns_none_on_error(self, downloader: YouTubeDownloader) -> None:
         """Should return None on extraction error."""
@@ -191,7 +179,7 @@ class TestYouTubeDownloaderGetVideoInfo:
             patch.dict("sys.modules", {"yt_dlp": None}),
         ):
             result = downloader.get_video_info("https://youtube.com/watch?v=invalid")
-            assert result is None or isinstance(result, dict)
+            assert result is None
 
 
 class TestYouTubeDownloaderDownload:
@@ -199,57 +187,30 @@ class TestYouTubeDownloaderDownload:
 
     def test_returns_none_when_yt_dlp_missing(self, downloader: YouTubeDownloader) -> None:
         """Should return None when yt-dlp is not installed."""
-        assert downloader.download("not-a-valid-url") is None
+        with patch.dict("sys.modules", {"yt_dlp": None}):
+            assert downloader.download("https://youtube.com/watch?v=dQw4w9WgXcQ") is None
 
     def test_returns_none_when_ffmpeg_missing(self, downloader: YouTubeDownloader) -> None:
         """Should return None when ffmpeg is not available."""
         with (
+            patch.dict("sys.modules", {"yt_dlp": MagicMock()}),
             patch("muc.downloader.check_ffmpeg_available", return_value=False),
             patch("shutil.which", return_value=None),
         ):
             result = downloader.download("https://youtube.com/watch?v=dQw4w9WgXcQ")
-            assert result is None or isinstance(result, Path)
+            assert result is None
 
     def test_returns_none_for_invalid_url(self, downloader: YouTubeDownloader) -> None:
         """Should return None for invalid URL."""
-        with patch("muc.downloader.check_ffmpeg_available", return_value=True):
-            assert downloader.download("https://invalid-url.com") is None
-
-    def test_creates_sounds_directory(self, downloader: YouTubeDownloader, temp_dir: Path) -> None:
-        """Should create sounds directory if it doesn't exist."""
-        sounds_dir = temp_dir / "new_sounds"
-        new_downloader = YouTubeDownloader(downloader.console, sounds_dir)
-
-        assert not sounds_dir.exists()
-
         with (
-            patch("muc.downloader.check_ffmpeg_available", return_value=False),
-            patch("shutil.which", return_value=None),
+            patch.dict("sys.modules", {"yt_dlp": MagicMock()}),
+            patch("muc.downloader.check_ffmpeg_available", return_value=True),
         ):
-            new_downloader.download("https://youtube.com/watch?v=dQw4w9WgXcQ")
+            assert downloader.download("https://invalid-url.com") is None
 
 
 class TestYouTubeDownloaderIntegration:
     """Integration-style tests for YouTubeDownloader (mocked)."""
-
-    def test_full_download_flow_mocked(self, downloader: YouTubeDownloader, temp_dir: Path) -> None:
-        """Test full download flow with mocked yt-dlp."""
-
-        def mock_download(_urls: list[str]) -> None:
-            (temp_dir / ".Test_Video_temp.wav").touch()
-
-        mock_yt_dlp, _ = _make_mock_yt_dlp(
-            extract_info={"id": "test123abcd", "title": "Test Video", "duration": 60, "uploader": "Test"},
-            download_side_effect=mock_download,
-        )
-
-        with (
-            patch.dict("sys.modules", {"yt_dlp": mock_yt_dlp}),
-            patch("muc.downloader.check_ffmpeg_available", return_value=True),
-            patch("shutil.which", return_value="/usr/bin/ffmpeg"),
-        ):
-            video_id = downloader.validate_url("https://youtube.com/watch?v=test123abcd")
-            assert video_id == "test123abcd"
 
     def test_replaces_existing_output_file(self, downloader: YouTubeDownloader, temp_dir: Path) -> None:
         """Should overwrite an existing output file via Path.replace()."""

@@ -1,4 +1,3 @@
-# Copyright (c) 2025. All rights reserved.
 """Unit tests for audio_tools module."""
 
 from pathlib import Path
@@ -101,38 +100,29 @@ def batch_wav_files(temp_dir: Path) -> list[Path]:
 class TestAudioTrimmerParseTimeToSeconds:
     """Tests for AudioTrimmer.parse_time_to_seconds method."""
 
-    def test_parses_seconds_only(self) -> None:
-        """Should parse seconds-only format."""
-        assert AudioTrimmer.parse_time_to_seconds("30") == 30.0
-        assert AudioTrimmer.parse_time_to_seconds("0") == 0.0
-        assert AudioTrimmer.parse_time_to_seconds("120") == 120.0
-
-    def test_parses_seconds_with_decimal(self) -> None:
-        """Should parse seconds with decimal."""
-        assert AudioTrimmer.parse_time_to_seconds("30.5") == 30.5
-        assert AudioTrimmer.parse_time_to_seconds("0.25") == 0.25
-
-    def test_parses_minutes_seconds(self) -> None:
-        """Should parse MM:SS format."""
-        assert AudioTrimmer.parse_time_to_seconds("1:30") == 90.0
-        assert AudioTrimmer.parse_time_to_seconds("2:00") == 120.0
-        assert AudioTrimmer.parse_time_to_seconds("0:45") == 45.0
-
-    def test_parses_minutes_seconds_with_decimal(self) -> None:
-        """Should parse MM:SS.ms format."""
-        assert AudioTrimmer.parse_time_to_seconds("1:30.5") == 90.5
-        assert AudioTrimmer.parse_time_to_seconds("0:00.25") == 0.25
-
-    def test_parses_hours_minutes_seconds(self) -> None:
-        """Should parse HH:MM:SS format."""
-        assert AudioTrimmer.parse_time_to_seconds("1:00:00") == 3600.0
-        assert AudioTrimmer.parse_time_to_seconds("0:01:30") == 90.0
-        assert AudioTrimmer.parse_time_to_seconds("1:30:45") == 5445.0
-
-    def test_handles_whitespace(self) -> None:
-        """Should handle leading/trailing whitespace."""
-        assert AudioTrimmer.parse_time_to_seconds("  30  ") == 30.0
-        assert AudioTrimmer.parse_time_to_seconds("  1:30  ") == 90.0
+    @pytest.mark.parametrize(
+        ("time_str", "expected"),
+        [
+            ("30", 30.0),
+            ("0", 0.0),
+            ("120", 120.0),
+            ("30.5", 30.5),
+            ("0.25", 0.25),
+            ("1:30", 90.0),
+            ("2:00", 120.0),
+            ("0:45", 45.0),
+            ("1:30.5", 90.5),
+            ("0:00.25", 0.25),
+            ("1:00:00", 3600.0),
+            ("0:01:30", 90.0),
+            ("1:30:45", 5445.0),
+            ("  30  ", 30.0),
+            ("  1:30  ", 90.0),
+        ],
+    )
+    def test_parses_valid_time_formats(self, time_str: str, expected: float) -> None:
+        """Should parse seconds, MM:SS, HH:MM:SS, decimal, and whitespace-padded formats."""
+        assert AudioTrimmer.parse_time_to_seconds(time_str) == expected
 
     def test_raises_on_invalid_format(self) -> None:
         """Should raise ValueError for invalid format."""
@@ -143,20 +133,20 @@ class TestAudioTrimmerParseTimeToSeconds:
 class TestAudioTrimmerFormatSeconds:
     """Tests for AudioTrimmer.format_seconds method."""
 
-    def test_formats_seconds(self) -> None:
-        """Should format seconds to M:SS.ms format."""
-        assert AudioTrimmer.format_seconds(30) == "0:30.00"
-        assert AudioTrimmer.format_seconds(90) == "1:30.00"
-        assert AudioTrimmer.format_seconds(0) == "0:00.00"
-
-    def test_formats_with_milliseconds(self) -> None:
-        """Should include milliseconds."""
-        assert AudioTrimmer.format_seconds(30.5) == "0:30.50"
-        assert AudioTrimmer.format_seconds(90.25) == "1:30.25"
-
-    def test_formats_large_values(self) -> None:
-        """Should handle large values."""
-        assert AudioTrimmer.format_seconds(3600) == "60:00.00"  # 1 hour
+    @pytest.mark.parametrize(
+        ("seconds", "expected"),
+        [
+            (30, "0:30.00"),
+            (90, "1:30.00"),
+            (0, "0:00.00"),
+            (30.5, "0:30.50"),
+            (90.25, "1:30.25"),
+            (3600, "60:00.00"),
+        ],
+    )
+    def test_formats_seconds(self, seconds: float, expected: str) -> None:
+        """Should format seconds, milliseconds, and large values to M:SS.ms format."""
+        assert AudioTrimmer.format_seconds(seconds) == expected
 
 
 class TestAudioTrimmerGetDuration:
@@ -223,45 +213,28 @@ class TestAudioTrimmerTrim:
         written_data = mock_write.call_args[0][1]
         assert len(written_data) == 88200
 
-    def test_raises_on_start_exceeds_duration(
+    @pytest.mark.parametrize(
+        ("start", "end", "match"),
+        [
+            (10.0, None, "exceeds audio duration"),
+            (3.0, 1.0, "Start time must be before end time"),
+            (-1.0, None, "Start time cannot be negative"),
+            (0, -0.5, "End time cannot be negative"),
+            (0, 0.0, "Start time must be before end time"),
+        ],
+    )
+    def test_raises_on_invalid_bounds(
         self,
         trimmer: AudioTrimmer,
         input_wav: Path,
         mock_audio_data: tuple[np.ndarray, int],
+        start: float,
+        end: float | None,
+        match: str,
     ) -> None:
-        """Should raise ValueError when start exceeds duration."""
-        with pytest.raises(ValueError, match="exceeds audio duration"):
-            _run_trim(trimmer, input_wav, mock_audio_data, start=10.0)
-
-    def test_raises_on_start_after_end(
-        self,
-        trimmer: AudioTrimmer,
-        input_wav: Path,
-        mock_audio_data: tuple[np.ndarray, int],
-    ) -> None:
-        """Should raise ValueError when start is after end."""
-        with pytest.raises(ValueError, match="Start time must be before end time"):
-            _run_trim(trimmer, input_wav, mock_audio_data, start=3.0, end=1.0)
-
-    def test_raises_on_negative_start(self, trimmer: AudioTrimmer, input_wav: Path) -> None:
-        """Should raise ValueError when start time is negative."""
-        with pytest.raises(ValueError, match="Start time cannot be negative"):
-            trimmer.trim(input_wav, start=-1.0)
-
-    def test_raises_on_negative_end(self, trimmer: AudioTrimmer, input_wav: Path) -> None:
-        """Should raise ValueError when end time is negative."""
-        with pytest.raises(ValueError, match="End time cannot be negative"):
-            trimmer.trim(input_wav, start=0, end=-0.5)
-
-    def test_treats_zero_end_as_zero_not_none(
-        self,
-        trimmer: AudioTrimmer,
-        input_wav: Path,
-        mock_audio_data: tuple[np.ndarray, int],
-    ) -> None:
-        """Should not treat end=0 as None (end of file)."""
-        with pytest.raises(ValueError, match="Start time must be before end time"):
-            _run_trim(trimmer, input_wav, mock_audio_data, start=0, end=0.0)
+        """Should raise ValueError for invalid start/end time bounds."""
+        with pytest.raises(ValueError, match=match):
+            _run_trim(trimmer, input_wav, mock_audio_data, start=start, end=end)
 
     def test_applies_fade_in(
         self,

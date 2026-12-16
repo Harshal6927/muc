@@ -1,4 +1,3 @@
-# Copyright (c) 2025. All rights reserved.
 """Unit tests for validators module."""
 
 from pathlib import Path
@@ -44,22 +43,14 @@ def _make_sf_info(
 class TestSupportedFormats:
     """Tests for supported format constants."""
 
-    def test_includes_common_formats(self) -> None:
-        """Should include common audio formats."""
-        assert ".wav" in SUPPORTED_FORMATS
-        assert ".mp3" in SUPPORTED_FORMATS
-        assert ".ogg" in SUPPORTED_FORMATS
-        assert ".flac" in SUPPORTED_FORMATS
+    def test_supported_formats(self) -> None:
+        """Supported formats should include common audio types and be lowercase dotted extensions."""
+        for fmt in (".wav", ".mp3", ".ogg", ".flac"):
+            assert fmt in SUPPORTED_FORMATS
         assert ".m4a" not in SUPPORTED_FORMATS
 
-    def test_formats_are_lowercase(self) -> None:
-        """All formats should be lowercase."""
         for fmt in SUPPORTED_FORMATS:
             assert fmt == fmt.lower()
-
-    def test_formats_have_dots(self) -> None:
-        """All formats should start with dots."""
-        for fmt in SUPPORTED_FORMATS:
             assert fmt.startswith(".")
 
 
@@ -76,26 +67,17 @@ class TestValidateAudioFile:
         assert "nonexistent.wav" in exc_info.value.message
         assert exc_info.value.details["path"] == str(missing_file)
 
-    def test_unsupported_format(self, temp_dir: Path) -> None:
+    @pytest.mark.parametrize("ext", [".xyz", ".m4a"])
+    def test_unsupported_format(self, temp_dir: Path, ext: str) -> None:
         """Should raise AudioFileUnsupportedError for unsupported formats."""
-        unsupported_file = temp_dir / "test.xyz"
+        unsupported_file = temp_dir / f"test{ext}"
         unsupported_file.touch()
 
         with pytest.raises(AudioFileUnsupportedError) as exc_info:
             validate_audio_file(unsupported_file)
 
-        assert ".xyz" in exc_info.value.message
+        assert ext in exc_info.value.message
         assert ".wav" in exc_info.value.suggestion
-
-    def test_m4a_format_rejected_as_unsupported(self, temp_dir: Path) -> None:
-        """Should reject .m4a files as unsupported."""
-        m4a_file = temp_dir / "test.m4a"
-        m4a_file.touch()
-
-        with pytest.raises(AudioFileUnsupportedError) as exc_info:
-            validate_audio_file(m4a_file)
-
-        assert ".m4a" in exc_info.value.message
 
     def test_corrupted_file(self, temp_dir: Path) -> None:
         """Should raise AudioFileCorruptedError for unreadable files."""
@@ -127,58 +109,54 @@ class TestValidateAudioFile:
 class TestValidateAudioFileSafe:
     """Tests for validate_audio_file_safe function."""
 
-    def test_returns_invalid_for_missing_file(self, temp_dir: Path) -> None:
-        """Should return invalid AudioFileInfo for missing files."""
-        missing_file = temp_dir / "missing.wav"
-
-        result = validate_audio_file_safe(missing_file)
-
-        assert result.is_valid is False
-        assert result.error is not None
-        assert result.path == missing_file
-
-    def test_returns_invalid_for_corrupted_file(self, temp_dir: Path) -> None:
-        """Should return invalid AudioFileInfo for corrupted files."""
-        corrupted_file = temp_dir / "bad.wav"
-        corrupted_file.write_bytes(b"invalid")
-
-        result = validate_audio_file_safe(corrupted_file)
-
-        assert result.is_valid is False
-        assert result.error is not None
-
-    def test_returns_valid_for_good_file_mock(self, temp_dir: Path) -> None:
-        """Should return valid AudioFileInfo for good files (mocked)."""
-        valid_file = temp_dir / "good.wav"
-        valid_file.touch()
-        mock_info = _make_sf_info(duration=1.0, samplerate=48000, channels=1)
-
-        with patch("muc.validators.sf.info", return_value=mock_info):
-            result = validate_audio_file_safe(valid_file)
-
-        assert result.is_valid is True
-        assert result.error is None
+    @pytest.mark.parametrize("case", ["missing", "corrupted", "valid"])
+    def test_validate_audio_file_safe(self, temp_dir: Path, case: str) -> None:
+        """Should return AudioFileInfo with expected validity without raising."""
+        if case == "missing":
+            target = temp_dir / "missing.wav"
+            result = validate_audio_file_safe(target)
+            assert result.is_valid is False
+            assert result.error is not None
+            assert result.path == target
+        elif case == "corrupted":
+            target = temp_dir / "bad.wav"
+            target.write_bytes(b"invalid")
+            result = validate_audio_file_safe(target)
+            assert result.is_valid is False
+            assert result.error is not None
+        else:
+            target = temp_dir / "good.wav"
+            target.touch()
+            mock_info = _make_sf_info(duration=1.0, samplerate=48000, channels=1)
+            with patch("muc.validators.sf.info", return_value=mock_info):
+                result = validate_audio_file_safe(target)
+            assert result.is_valid is True
+            assert result.error is None
 
 
 class TestValidateDevice:
     """Tests for validate_device function."""
 
-    def test_device_not_found_negative_id(self) -> None:
-        """Should raise DeviceNotFoundError for negative device ID."""
-        with patch("muc.validators.sd.query_devices", return_value=[]), pytest.raises(DeviceNotFoundError):
-            validate_device(-1)
-
-    def test_device_not_found_high_id(self) -> None:
-        """Should raise DeviceNotFoundError for ID higher than device count."""
-        mock_devices = [
-            {"name": "Device 1", "max_input_channels": 0, "max_output_channels": 2},
-        ]
-
-        with patch("muc.validators.sd.query_devices", return_value=mock_devices):
+    @pytest.mark.parametrize(
+        ("devices", "device_id", "expect_id_in_error"),
+        [
+            ([], -1, False),
+            ([{"name": "Device 1", "max_input_channels": 0, "max_output_channels": 2}], 10, True),
+        ],
+    )
+    def test_device_not_found(
+        self,
+        devices: list[dict[str, object]],
+        device_id: int,
+        expect_id_in_error: bool,
+    ) -> None:
+        """Should raise DeviceNotFoundError for negative or out-of-range device IDs."""
+        with patch("muc.validators.sd.query_devices", return_value=devices):
             with pytest.raises(DeviceNotFoundError) as exc_info:
-                validate_device(10)
+                validate_device(device_id)
 
-            assert "10" in exc_info.value.message or "10" in str(exc_info.value.details)
+            if expect_id_in_error:
+                assert str(device_id) in exc_info.value.message or str(device_id) in str(exc_info.value.details)
 
     def test_device_no_output(self) -> None:
         """Should raise DeviceNoOutputError for input-only device."""
@@ -244,19 +222,25 @@ class TestValidateDevice:
 class TestValidateDeviceSafe:
     """Tests for validate_device_safe function."""
 
-    def test_returns_none_for_invalid_device(self) -> None:
-        """Should return None for invalid device."""
-        with patch("muc.validators.sd.query_devices", return_value=[]):
-            assert validate_device_safe(99) is None
+    @pytest.mark.parametrize(
+        ("devices", "device_id", "expected_name"),
+        [
+            ([], 99, None),
+            ([{"name": "Headphones", "max_input_channels": 0, "max_output_channels": 2}], 0, "Headphones"),
+        ],
+    )
+    def test_validate_device_safe(
+        self,
+        devices: list[dict[str, object]],
+        device_id: int,
+        expected_name: str | None,
+    ) -> None:
+        """Should return DeviceInfo for valid devices and None for invalid ones."""
+        with patch("muc.validators.sd.query_devices", side_effect=make_query_devices_side_effect(devices)):
+            result = validate_device_safe(device_id)
 
-    def test_returns_info_for_valid_device(self) -> None:
-        """Should return DeviceInfo for valid device."""
-        mock_devices = [
-            {"name": "Headphones", "max_input_channels": 0, "max_output_channels": 2},
-        ]
-
-        with patch("muc.validators.sd.query_devices", side_effect=make_query_devices_side_effect(mock_devices)):
-            result = validate_device_safe(0)
-
-        assert result is not None
-        assert result.name == "Headphones"
+        if expected_name is None:
+            assert result is None
+        else:
+            assert result is not None
+            assert result.name == expected_name

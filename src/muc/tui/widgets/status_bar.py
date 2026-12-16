@@ -1,0 +1,90 @@
+"""Top status bar widget for MUC Soundboard TUI."""
+
+from __future__ import annotations
+
+from textual.app import ComposeResult
+from textual.containers import Horizontal
+from textual.message import Message
+from textual.widgets import Button, Static
+
+
+class StatusBar(Horizontal):
+    """Compact status bar showing profile, device, volume, playback, and listener state."""
+
+    class StopRequested(Message):
+        """Posted when the user clicks the Stop button."""
+
+    class VolumeDeltaRequested(Message):
+        """Posted when the user clicks Vol - or Vol +."""
+
+        def __init__(self, delta: float) -> None:
+            super().__init__()
+            self.delta = delta
+
+    class ListenToggleRequested(Message):
+        """Posted when the user clicks the Listen toggle button."""
+
+    def compose(self) -> ComposeResult:
+        """Compose status readout and quick-action buttons."""
+        yield Static("Loading...", id="status-info")
+        with Horizontal(id="status-actions"):
+            yield Button("⏹ Stop", id="btn-status-stop", variant="warning")
+            yield Button("Vol -", id="btn-status-vol-down")
+            yield Button("Vol +", id="btn-status-vol-up")
+            yield Button("🎧 Listen", id="btn-status-listen", variant="primary")
+
+    def refresh_status(
+        self,
+        *,
+        profile_name: str,
+        device_name: str,
+        volume: float,
+        is_playing: bool,
+        current_sound: str | None,
+        is_listening: bool,
+        sound_count: int,
+        hotkey_count: int,
+    ) -> None:
+        """Update the status bar text and listener button state."""
+        vol_pct = int(round(volume * 100))
+        filled = max(0, min(10, int(round(volume * 10))))
+        vol_bar = f"{'█' * filled}{'░' * (10 - filled)} {vol_pct}%"
+
+        if is_playing and current_sound:
+            play_str = f"[green]▶ Playing: {current_sound}[/green]"
+        elif is_playing:
+            play_str = "[green]▶ Playing[/green]"
+        else:
+            play_str = "[dim]● Ready[/dim]"
+
+        listen_str = "[bold green]🎧 Listening[/bold green]" if is_listening else "[dim]Listener Off[/dim]"
+
+        short_device = device_name[:22] + "…" if len(device_name) > 23 else device_name
+        info_text = (
+            f"[bold cyan]{profile_name}[/bold cyan] │ "
+            f"Device: [cyan]{short_device}[/cyan] │ "
+            f"Vol: {vol_bar} │ "
+            f"{play_str} │ "
+            f"{listen_str} ({hotkey_count} keys / {sound_count} sounds)"
+        )
+        self.query_one("#status-info", Static).update(info_text)
+
+        listen_btn = self.query_one("#btn-status-listen", Button)
+        if is_listening:
+            listen_btn.label = "⏹ Listening"
+            listen_btn.variant = "success"
+        else:
+            listen_btn.label = "🎧 Listen"
+            listen_btn.variant = "primary"
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        """Forward quick-action button clicks as messages."""
+        btn_id = event.button.id
+        if btn_id == "btn-status-stop":
+            self.post_message(self.StopRequested())
+        elif btn_id == "btn-status-vol-down":
+            self.post_message(self.VolumeDeltaRequested(-0.05))
+        elif btn_id == "btn-status-vol-up":
+            self.post_message(self.VolumeDeltaRequested(0.05))
+        elif btn_id == "btn-status-listen":
+            self.post_message(self.ListenToggleRequested())

@@ -1,4 +1,3 @@
-# Copyright (c) 2025. All rights reserved.
 """Sound library, metadata, and validation CLI commands for MUC Soundboard."""
 
 from __future__ import annotations

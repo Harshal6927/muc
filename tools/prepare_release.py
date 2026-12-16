@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Copyright (c) 2025. All rights reserved.
+
 """Prepare a new release by bumping version numbers."""
 
 import re

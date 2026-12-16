@@ -1,4 +1,3 @@
-# Copyright (c) 2025. All rights reserved.
 """Queue and playlist management CLI commands."""
 
 from __future__ import annotations

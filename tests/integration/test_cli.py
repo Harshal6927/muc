@@ -1,8 +1,5 @@
-# Copyright (c) 2025. All rights reserved.
 """Integration tests for CLI commands."""
 
-import subprocess
-import sys
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
@@ -135,18 +132,12 @@ class TestCLIDevices:
     """Tests for 'muc devices' command."""
 
     def test_devices_command_output(self, cli_runner: CliRunner, mock_sounddevice: MagicMock) -> None:
-        """Should display device table."""
-        result = cli_runner.invoke(cli, ["devices"])
+        """Should display device table with device IDs."""
+        result = cli_runner.invoke(cli, ["cli", "devices"])
 
         assert result.exit_code == 0
         assert "Speakers" in result.output
         assert "CABLE Input" in result.output
-
-    def test_devices_shows_ids(self, cli_runner: CliRunner, mock_sounddevice: MagicMock) -> None:
-        """Should show device IDs in output."""
-        result = cli_runner.invoke(cli, ["devices"])
-
-        assert result.exit_code == 0
         assert "0" in result.output
 
 
@@ -162,7 +153,7 @@ class TestCLIVolume:
         """Should display current volume."""
         patched_profile_manager.get_active_profile.return_value.volume = 0.75
 
-        result = cli_runner.invoke(cli, ["volume"])
+        result = cli_runner.invoke(cli, ["cli", "volume"])
 
         assert result.exit_code == 0
         assert "75%" in result.output
@@ -174,7 +165,7 @@ class TestCLIVolume:
         mock_sounddevice: MagicMock,
     ) -> None:
         """Should set volume level."""
-        result = cli_runner.invoke(cli, ["volume", "0.5"])
+        result = cli_runner.invoke(cli, ["cli", "volume", "0.5"])
 
         assert result.exit_code == 0
         patched_profile_manager.save_profile.assert_called_once()
@@ -186,7 +177,7 @@ class TestCLIVolume:
         mock_sounddevice: MagicMock,
     ) -> None:
         """Should reject volume outside valid range."""
-        result = cli_runner.invoke(cli, ["volume", "1.5"])
+        result = cli_runner.invoke(cli, ["cli", "volume", "1.5"])
 
         # Click should reject values outside FloatRange(0.0, 1.0)
         assert result.exit_code != 0
@@ -202,7 +193,7 @@ class TestCLISounds:
         mock_sounddevice: MagicMock,
     ) -> None:
         """Should list available sounds."""
-        result = cli_runner.invoke(cli, ["sounds"])
+        result = cli_runner.invoke(cli, ["cli", "sounds"])
 
         assert result.exit_code == 0
         assert "sound1" in result.output
@@ -219,7 +210,7 @@ class TestCLISounds:
         mock_pm = _make_profile_manager(empty_dir)
 
         with patch("muc.context.ProfileManager", return_value=mock_pm):
-            result = cli_runner.invoke(cli, ["sounds"])
+            result = cli_runner.invoke(cli, ["cli", "sounds"])
 
         assert result.exit_code == 1
         assert "No sounds found" in result.output
@@ -235,7 +226,7 @@ class TestCLIHotkeys:
         mock_sounddevice: MagicMock,
     ) -> None:
         """Should display hotkey bindings."""
-        result = cli_runner.invoke(cli, ["hotkeys"])
+        result = cli_runner.invoke(cli, ["cli", "hotkeys"])
 
         assert result.exit_code == 0
         # Should show F1-F4 for the 4 sounds
@@ -255,7 +246,7 @@ class TestCLIPlay:
         """Should play specified sound."""
         patched_profile_manager.get_active_profile.return_value.output_device_id = 0
 
-        result = cli_runner.invoke(cli, ["play", "sound1"])
+        result = cli_runner.invoke(cli, ["cli", "play", "sound1"])
 
         assert result.exit_code == 0
 
@@ -268,7 +259,7 @@ class TestCLIPlay:
         """Should warn when no output device is set."""
         patched_profile_manager.get_active_profile.return_value.output_device_id = None
 
-        result = cli_runner.invoke(cli, ["play", "sound1"])
+        result = cli_runner.invoke(cli, ["cli", "play", "sound1"])
 
         # Should show error about no output device
         assert "No output device" in result.output or result.exit_code == 1
@@ -282,7 +273,7 @@ class TestCLIPlay:
         """Should handle non-existent sound gracefully."""
         patched_profile_manager.get_active_profile.return_value.output_device_id = 0
 
-        result = cli_runner.invoke(cli, ["play", "nonexistent"])
+        result = cli_runner.invoke(cli, ["cli", "play", "nonexistent"])
 
         assert "not found" in result.output.lower()
 
@@ -297,7 +288,7 @@ class TestCLIStop:
         mock_sounddevice: MagicMock,
     ) -> None:
         """Should stop currently playing sound."""
-        result = cli_runner.invoke(cli, ["stop"])
+        result = cli_runner.invoke(cli, ["cli", "stop"])
 
         assert result.exit_code == 0
         assert "Stopped" in result.output
@@ -314,7 +305,7 @@ class TestCLISetup:
     ) -> None:
         """Should find and suggest virtual cable during setup."""
         # Answer 'yes' to use detected device
-        result = cli_runner.invoke(cli, ["setup"], input="y\n")
+        result = cli_runner.invoke(cli, ["cli", "setup"], input="y\n")
 
         assert result.exit_code == 0
         assert "virtual audio device" in result.output.lower() or "CABLE" in result.output
@@ -330,7 +321,7 @@ class TestCLIAuto:
         mock_pm = _make_profile_manager(empty_dir, output_device_id=0)
 
         with patch("muc.context.ProfileManager", return_value=mock_pm):
-            result = cli_runner.invoke(cli, ["auto"])
+            result = cli_runner.invoke(cli, ["cli", "auto"])
 
         assert result.exit_code == 1
         assert "No sounds found" in result.output
@@ -339,16 +330,32 @@ class TestCLIAuto:
 class TestCLIMainCommand:
     """Tests for main 'muc' command."""
 
-    def test_cli_without_command(self, cli_runner: CliRunner) -> None:
-        """Should show welcome panel when run without command."""
-        result = cli_runner.invoke(cli)
+    def test_bare_muc_launches_tui(self, cli_runner: CliRunner) -> None:
+        """Bare 'muc' without subcommand should invoke muc.tui.run_tui."""
+        with patch("muc.tui.run_tui") as mock_run_tui:
+            result = cli_runner.invoke(cli, [])
 
         assert result.exit_code == 0
-        assert "MUC Soundboard" in result.output
+        mock_run_tui.assert_called_once()
+
+    def test_cli_without_subcommand_shows_panel(self, cli_runner: CliRunner) -> None:
+        """'muc cli' without subcommand should show the CLI help panel."""
+        result = cli_runner.invoke(cli, ["cli"])
+
+        assert result.exit_code == 0
+        assert "MUC Soundboard CLI" in result.output
+
+    def test_cli_interactive_launches_tui(self, cli_runner: CliRunner) -> None:
+        """'muc cli interactive' should invoke muc.tui.run_tui."""
+        with patch("muc.tui.run_tui") as mock_run_tui:
+            result = cli_runner.invoke(cli, ["cli", "interactive"])
+
+        assert result.exit_code == 0
+        mock_run_tui.assert_called_once()
 
     def test_cli_help(self, cli_runner: CliRunner) -> None:
-        """Should show help information."""
-        result = cli_runner.invoke(cli, ["--help"])
+        """Should show help information for 'muc cli --help'."""
+        result = cli_runner.invoke(cli, ["cli", "--help"])
 
         assert result.exit_code == 0
         assert "setup" in result.output
@@ -368,32 +375,36 @@ class TestCLIProfiles:
 
     def test_profile_lifecycle(self, cli_runner: CliRunner) -> None:
         """Should list, create, switch, show, and delete profiles."""
-        list_result = cli_runner.invoke(cli, ["profile", "list"])
+        list_result = cli_runner.invoke(cli, ["cli", "profile", "list"])
         assert list_result.exit_code == 0
         assert "default" in list_result.output
 
-        create_result = cli_runner.invoke(cli, ["profile", "create", "gaming", "--display", "Gaming"], input="n\n")
+        create_result = cli_runner.invoke(
+            cli,
+            ["cli", "profile", "create", "gaming", "--display", "Gaming"],
+            input="n\n",
+        )
         assert create_result.exit_code == 0
         assert "Gaming" in create_result.output
 
-        switch_result = cli_runner.invoke(cli, ["profile", "switch", "gaming"])
+        switch_result = cli_runner.invoke(cli, ["cli", "profile", "switch", "gaming"])
         assert switch_result.exit_code == 0
 
-        show_result = cli_runner.invoke(cli, ["profile", "show"])
+        show_result = cli_runner.invoke(cli, ["cli", "profile", "show"])
         assert show_result.exit_code == 0
         assert "gaming" in show_result.output
 
-        delete_result = cli_runner.invoke(cli, ["profile", "delete", "gaming", "--force"])
+        delete_result = cli_runner.invoke(cli, ["cli", "profile", "delete", "gaming", "--force"])
         assert delete_result.exit_code == 0
 
     def test_profile_set_default_and_missing_errors(self, cli_runner: CliRunner) -> None:
         """Should set default profile and fail cleanly on missing profile."""
-        cli_runner.invoke(cli, ["profile", "create", "stream"], input="n\n")
-        set_default = cli_runner.invoke(cli, ["profile", "set-default", "stream"])
+        cli_runner.invoke(cli, ["cli", "profile", "create", "stream"], input="n\n")
+        set_default = cli_runner.invoke(cli, ["cli", "profile", "set-default", "stream"])
         assert set_default.exit_code == 0
         assert "stream" in set_default.output
 
-        missing_switch = cli_runner.invoke(cli, ["profile", "switch", "nonexistent"])
+        missing_switch = cli_runner.invoke(cli, ["cli", "profile", "switch", "nonexistent"])
         assert missing_switch.exit_code == 1
         assert "not found" in missing_switch.output.lower()
 
@@ -405,26 +416,26 @@ class TestCLIConfig:
         """Should export a profile to JSON and import it under a new name."""
         export_file = tmp_path / "exported.json"
 
-        export_res = cli_runner.invoke(cli, ["config", "export", str(export_file)])
+        export_res = cli_runner.invoke(cli, ["cli", "config", "export", str(export_file)])
         assert export_res.exit_code == 0
         assert export_file.exists()
 
-        import_res = cli_runner.invoke(cli, ["config", "import", str(export_file), "--name", "imported"])
+        import_res = cli_runner.invoke(cli, ["cli", "config", "import", str(export_file), "--name", "imported"])
         assert import_res.exit_code == 0
         assert "imported" in import_res.output.lower()
 
-        show_res = cli_runner.invoke(cli, ["profile", "show", "imported"])
+        show_res = cli_runner.invoke(cli, ["cli", "profile", "show", "imported"])
         assert show_res.exit_code == 0
 
     def test_config_export_and_import_zip_all(self, cli_runner: CliRunner, tmp_path: Path) -> None:
         """Should export all profiles to ZIP and re-import with --overwrite."""
         archive = tmp_path / "backup.zip"
 
-        export_res = cli_runner.invoke(cli, ["config", "export", str(archive), "--all"])
+        export_res = cli_runner.invoke(cli, ["cli", "config", "export", str(archive), "--all"])
         assert export_res.exit_code == 0
         assert archive.exists()
 
-        import_res = cli_runner.invoke(cli, ["config", "import", str(archive), "--overwrite"])
+        import_res = cli_runner.invoke(cli, ["cli", "config", "import", str(archive), "--overwrite"])
         assert import_res.exit_code == 0
         assert "Imported" in import_res.output
 
@@ -445,19 +456,19 @@ class TestCLIDirs:
         (dir_a / "clash.wav").touch()
         (dir_b / "clash.wav").touch()
 
-        assert cli_runner.invoke(cli, ["dirs", "add", str(dir_a)]).exit_code == 0
-        assert cli_runner.invoke(cli, ["dirs", "add", str(dir_b)]).exit_code == 0
+        assert cli_runner.invoke(cli, ["cli", "dirs", "add", str(dir_a)]).exit_code == 0
+        assert cli_runner.invoke(cli, ["cli", "dirs", "add", str(dir_b)]).exit_code == 0
 
-        list_res = cli_runner.invoke(cli, ["dirs", "list"], obj=AppContext(console=Console(width=240)))
+        list_res = cli_runner.invoke(cli, ["cli", "dirs", "list"], obj=AppContext(console=Console(width=240)))
         assert list_res.exit_code == 0
         assert "dir_a" in list_res.output
         assert "dir_b" in list_res.output
 
-        conflicts_res = cli_runner.invoke(cli, ["dirs", "conflicts"])
+        conflicts_res = cli_runner.invoke(cli, ["cli", "dirs", "conflicts"])
         assert conflicts_res.exit_code == 0
         assert "clash" in conflicts_res.output
 
-        remove_res = cli_runner.invoke(cli, ["dirs", "remove", str(dir_a)])
+        remove_res = cli_runner.invoke(cli, ["cli", "dirs", "remove", str(dir_a)])
         assert remove_res.exit_code == 0
         assert "Removed" in remove_res.output
 
@@ -472,51 +483,51 @@ class TestCLIQueueAndPlaylist:
         mock_sounddevice: MagicMock,
     ) -> None:
         """Should manage queue operations and saved playlists end-to-end."""
-        add_res = cli_runner.invoke(cli, ["queue", "add", "sound1", "sound2", "sound3", "missing"])
+        add_res = cli_runner.invoke(cli, ["cli", "queue", "add", "sound1", "sound2", "sound3", "missing"])
         assert add_res.exit_code == 0
         assert "Added 3 sound(s)" in add_res.output
         assert "not found" in add_res.output
 
-        show_res = cli_runner.invoke(cli, ["queue", "show"])
+        show_res = cli_runner.invoke(cli, ["cli", "queue", "show"])
         assert show_res.exit_code == 0
         assert "sound1" in show_res.output
 
-        save_res = cli_runner.invoke(cli, ["playlist", "save", "gaming"])
+        save_res = cli_runner.invoke(cli, ["cli", "playlist", "save", "gaming"])
         assert save_res.exit_code == 0
         assert "Saved playlist 'gaming'" in save_res.output
 
-        plist_res = cli_runner.invoke(cli, ["playlist", "list"])
+        plist_res = cli_runner.invoke(cli, ["cli", "playlist", "list"])
         assert plist_res.exit_code == 0
         assert "gaming" in plist_res.output
 
-        pshow_res = cli_runner.invoke(cli, ["playlist", "show", "gaming"])
+        pshow_res = cli_runner.invoke(cli, ["cli", "playlist", "show", "gaming"])
         assert pshow_res.exit_code == 0
         assert "sound1" in pshow_res.output
 
-        rename_res = cli_runner.invoke(cli, ["playlist", "rename", "gaming", "chill"])
+        rename_res = cli_runner.invoke(cli, ["cli", "playlist", "rename", "gaming", "chill"])
         assert rename_res.exit_code == 0
         assert "Renamed playlist 'gaming' to 'chill'" in rename_res.output
 
-        shuffle_res = cli_runner.invoke(cli, ["queue", "shuffle"])
+        shuffle_res = cli_runner.invoke(cli, ["cli", "queue", "shuffle"])
         assert shuffle_res.exit_code == 0
         assert "shuffled" in shuffle_res.output.lower()
 
-        skip_res = cli_runner.invoke(cli, ["queue", "skip"])
+        skip_res = cli_runner.invoke(cli, ["cli", "queue", "skip"])
         assert skip_res.exit_code == 0
         assert "Skipped:" in skip_res.output
 
-        remove_res = cli_runner.invoke(cli, ["queue", "remove", "sound2"])
+        remove_res = cli_runner.invoke(cli, ["cli", "queue", "remove", "sound2"])
         assert remove_res.exit_code == 0
 
-        clear_res = cli_runner.invoke(cli, ["queue", "clear"])
+        clear_res = cli_runner.invoke(cli, ["cli", "queue", "clear"])
         assert clear_res.exit_code == 0
         assert "Cleared" in clear_res.output
 
-        load_res = cli_runner.invoke(cli, ["playlist", "load", "chill"])
+        load_res = cli_runner.invoke(cli, ["cli", "playlist", "load", "chill"])
         assert load_res.exit_code == 0
         assert "Loaded playlist 'chill'" in load_res.output
 
-        del_res = cli_runner.invoke(cli, ["playlist", "delete", "chill"])
+        del_res = cli_runner.invoke(cli, ["cli", "playlist", "delete", "chill"])
         assert del_res.exit_code == 0
         assert "Deleted playlist 'chill'" in del_res.output
 
@@ -531,19 +542,19 @@ class TestCLIMetadataAndLibrary:
         mock_sounddevice: MagicMock,
     ) -> None:
         """Should tag/untag sounds, list tag counts, and clean up unused tags."""
-        tag_res = cli_runner.invoke(cli, ["tag", "sound1", "meme", "loud"])
+        tag_res = cli_runner.invoke(cli, ["cli", "tag", "sound1", "meme", "loud"])
         assert tag_res.exit_code == 0
         assert "meme" in tag_res.output
 
-        tags_res = cli_runner.invoke(cli, ["tags"])
+        tags_res = cli_runner.invoke(cli, ["cli", "tags"])
         assert tags_res.exit_code == 0
         assert "meme" in tags_res.output
 
-        untag_res = cli_runner.invoke(cli, ["untag", "sound1", "loud"])
+        untag_res = cli_runner.invoke(cli, ["cli", "untag", "sound1", "loud"])
         assert untag_res.exit_code == 0
         assert "Removed tags" in untag_res.output
 
-        cleanup_res = cli_runner.invoke(cli, ["tags", "--cleanup"])
+        cleanup_res = cli_runner.invoke(cli, ["cli", "tags", "--cleanup"])
         assert cleanup_res.exit_code == 0
         assert "Removed 1 unused tag(s)" in cleanup_res.output
 
@@ -554,19 +565,19 @@ class TestCLIMetadataAndLibrary:
         mock_sounddevice: MagicMock,
     ) -> None:
         """Should toggle favorites, list favorites, and set/get per-sound volume."""
-        fav_res = cli_runner.invoke(cli, ["favorite", "sound1", "--on"])
+        fav_res = cli_runner.invoke(cli, ["cli", "favorite", "sound1", "--on"])
         assert fav_res.exit_code == 0
         assert "Favorite" in fav_res.output
 
-        favs_res = cli_runner.invoke(cli, ["favorites"])
+        favs_res = cli_runner.invoke(cli, ["cli", "favorites"])
         assert favs_res.exit_code == 0
         assert "sound1" in favs_res.output
 
-        set_vol = cli_runner.invoke(cli, ["sound-volume", "sound1", "0.5"])
+        set_vol = cli_runner.invoke(cli, ["cli", "sound-volume", "sound1", "0.5"])
         assert set_vol.exit_code == 0
         assert "50%" in set_vol.output
 
-        get_vol = cli_runner.invoke(cli, ["sound-volume", "sound1"])
+        get_vol = cli_runner.invoke(cli, ["cli", "sound-volume", "sound1"])
         assert get_vol.exit_code == 0
         assert "50%" in get_vol.output
 
@@ -581,7 +592,7 @@ class TestCLIMetadataAndLibrary:
         """Should search sounds and optionally play matched result."""
         patched_profile_manager.get_active_profile.return_value.output_device_id = 0
 
-        res = cli_runner.invoke(cli, ["search", "sound1"], input="y\n1\n")
+        res = cli_runner.invoke(cli, ["cli", "search", "sound1"], input="y\n1\n")
 
         assert res.exit_code == 0
         assert "sound1" in res.output
@@ -603,7 +614,7 @@ class TestCLIMetadataAndLibrary:
             patch("muc.validators.validate_audio_file", return_value=info_obj),
             patch("muc.soundboard.Soundboard.play_sound", return_value=True) as mock_play_sound,
         ):
-            res = cli_runner.invoke(cli, ["info", "sound1", "--preview"])
+            res = cli_runner.invoke(cli, ["cli", "info", "sound1", "--preview"])
 
         assert res.exit_code == 0
         assert "sound1" in res.output
@@ -622,7 +633,7 @@ class TestCLIMetadataAndLibrary:
             "muc.validators.validate_audio_file_safe",
             side_effect=lambda file_path: make_audio_file_info(file_path, duration=2.0),
         ):
-            res = cli_runner.invoke(cli, ["validate"])
+            res = cli_runner.invoke(cli, ["cli", "validate"])
 
         assert res.exit_code == 0
         assert "No invalid audio files found" in res.output
@@ -652,7 +663,7 @@ class TestCLIMetadataAndLibrary:
             patch("muc.soundboard.validate_audio_file_safe", side_effect=validate_with_error),
             patch("muc.validators.validate_audio_file_safe", side_effect=validate_with_error),
         ):
-            res = cli_runner.invoke(cli, ["validate"])
+            res = cli_runner.invoke(cli, ["cli", "validate"])
 
         assert res.exit_code == 1
         assert "Invalid Audio Files" in res.output
@@ -679,7 +690,7 @@ class TestCLITools:
         with patch("muc.audio_tools.AudioTrimmer", return_value=mock_trimmer):
             res = cli_runner.invoke(
                 cli,
-                ["trim", "sound1", "--start", "0:00", "--end", "0:02", "--output", "clip"],
+                ["cli", "trim", "sound1", "--start", "0:00", "--end", "0:02", "--output", "clip"],
                 input="y\nn\n",
             )
 
@@ -700,8 +711,8 @@ class TestCLITools:
         mock_normalizer.normalize_batch.return_value = [temp_sounds_dir / "sound1_normalized.wav"]
 
         with patch("muc.audio_tools.AudioNormalizer", return_value=mock_normalizer):
-            analyze_res = cli_runner.invoke(cli, ["normalize", "sound1", "--analyze"])
-            norm_res = cli_runner.invoke(cli, ["normalize", "sound1", "--target", "-3.0"])
+            analyze_res = cli_runner.invoke(cli, ["cli", "normalize", "sound1", "--analyze"])
+            norm_res = cli_runner.invoke(cli, ["cli", "normalize", "sound1", "--target", "-3.0"])
 
         assert analyze_res.exit_code == 0
         assert "Audio Level Analysis" in analyze_res.output
@@ -727,7 +738,7 @@ class TestCLITools:
         ):
             res = cli_runner.invoke(
                 cli,
-                ["download", "https://youtu.be/dQw4w9WgXcQ", "--name", "downloaded"],
+                ["cli", "download", "https://youtu.be/dQw4w9WgXcQ", "--name", "downloaded"],
                 input="n\n",
             )
 
@@ -747,11 +758,11 @@ class TestCLICache:
     ) -> None:
         """cache stats/enable/disable/size/clear should not instantiate Soundboard."""
         with patch("muc.soundboard.Soundboard", side_effect=AssertionError("Soundboard should not be scanned")):
-            stats_res = cli_runner.invoke(cli, ["cache", "stats"])
-            enable_res = cli_runner.invoke(cli, ["cache", "enable"])
-            disable_res = cli_runner.invoke(cli, ["cache", "disable"])
-            size_res = cli_runner.invoke(cli, ["cache", "size", "200"])
-            clear_res = cli_runner.invoke(cli, ["cache", "clear"])
+            stats_res = cli_runner.invoke(cli, ["cli", "cache", "stats"])
+            enable_res = cli_runner.invoke(cli, ["cli", "cache", "enable"])
+            disable_res = cli_runner.invoke(cli, ["cli", "cache", "disable"])
+            size_res = cli_runner.invoke(cli, ["cli", "cache", "size", "200"])
+            clear_res = cli_runner.invoke(cli, ["cli", "cache", "clear"])
 
         assert stats_res.exit_code == 0
         assert "Audio Cache Statistics" in stats_res.output
@@ -774,7 +785,7 @@ class TestCLICache:
         audio_data = np.zeros((1000, 2), dtype=np.float32)
 
         with patch("muc.cache.sf.read", return_value=(audio_data, 44100)):
-            res = cli_runner.invoke(cli, ["cache", "preload", "--all"])
+            res = cli_runner.invoke(cli, ["cli", "cache", "preload", "--all"])
 
         assert res.exit_code == 0
         assert "Preloaded 4 sounds" in res.output
@@ -794,27 +805,12 @@ class TestCLIErrorHandlingAndStartup:
             suggestion="Run 'muc devices' to inspect IDs",
         )
         with patch("muc.audio_manager.AudioManager.print_devices", side_effect=err):
-            res = cli_runner.invoke(cli, ["devices"])
+            res = cli_runner.invoke(cli, ["cli", "devices"])
 
         assert res.exit_code == 1
         assert "Device 99 not found" in res.output
         assert "Run 'muc devices' to inspect IDs" in res.output
         assert f"E{ErrorCode.DEVICE_NOT_FOUND}" in res.output
-
-    def test_cli_lazy_import_avoids_heavy_modules(self) -> None:
-        """Importing muc.cli should not eagerly load sounddevice, pynput, or numpy."""
-        script = (
-            "import sys, muc.cli; "
-            "loaded = [m for m in ('sounddevice', 'pynput', 'numpy') if m in sys.modules]; "
-            "assert not loaded, loaded"
-        )
-        proc = subprocess.run(  # noqa: S603
-            [sys.executable, "-c", script],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        assert proc.returncode == 0, f"Unexpected eager imports: {proc.stderr}"
 
 
 class TestCLIListen:
@@ -832,7 +828,7 @@ class TestCLIListen:
         mock_kb, mock_listener, captured_handlers = _make_capturing_keyboard("<ctrl>+<shift>+q")
 
         with _listen_patches(mock_kb, audio_data=audio_data) as (mock_status_cls, mock_flush):
-            res = cli_runner.invoke(cli, ["listen"])
+            res = cli_runner.invoke(cli, ["cli", "listen"])
 
         assert res.exit_code == 0
         assert "<ctrl>+<shift>+q" in captured_handlers
@@ -856,7 +852,7 @@ class TestCLIListen:
         mock_kb, mock_listener, captured_handlers = _make_capturing_keyboard("<f12>")
 
         with _listen_patches(mock_kb) as (mock_status_cls, mock_flush):
-            res = cli_runner.invoke(cli, ["listen", "--quit-key", "f12"])
+            res = cli_runner.invoke(cli, ["cli", "listen", "--quit-key", "f12"])
 
         assert res.exit_code == 0
         assert "<f12>" in captured_handlers
@@ -875,7 +871,7 @@ class TestCLIListen:
         mock_sounddevice: MagicMock,
     ) -> None:
         """Should exit non-zero with a clear error message for an invalid --quit-key."""
-        res = cli_runner.invoke(cli, ["listen", "--quit-key", "badkey"])
+        res = cli_runner.invoke(cli, ["cli", "listen", "--quit-key", "badkey"])
 
         assert res.exit_code == 1
         assert "Invalid quit hotkey format" in res.output
@@ -896,7 +892,7 @@ class TestCLIListen:
         mock_threading.Event.return_value = mock_stop_event
 
         with _listen_patches(mock_kb, mock_threading=mock_threading) as (mock_status_cls, mock_flush):
-            res = cli_runner.invoke(cli, ["listen"])
+            res = cli_runner.invoke(cli, ["cli", "listen"])
 
         assert res.exit_code == 0, res.output
         mock_kb.Listener.assert_not_called()

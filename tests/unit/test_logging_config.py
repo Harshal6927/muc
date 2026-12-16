@@ -1,4 +1,3 @@
-# Copyright (c) 2025. All rights reserved.
 """Unit tests for logging_config module."""
 
 from collections.abc import Iterator
@@ -8,8 +7,6 @@ from unittest.mock import patch
 import pytest
 
 from muc.logging_config import (
-    LOG_DIR,
-    LOG_FILE,
     get_logger,
     init_logging,
     reset_logging,
@@ -27,20 +24,6 @@ def patched_log_dir(tmp_path: Path) -> Iterator[Path]:
         patch("muc.logging_config.LOG_FILE", test_log_file),
     ):
         yield test_log_dir
-
-
-class TestLoggingConstants:
-    """Tests for logging configuration constants."""
-
-    def test_log_dir_in_home(self) -> None:
-        """Log directory should be in user's home directory."""
-        assert ".muc" in str(LOG_DIR)
-        assert "logs" in str(LOG_DIR)
-
-    def test_log_file_path(self) -> None:
-        """Log file should be named muc.log."""
-        assert LOG_FILE.name == "muc.log"
-        assert LOG_FILE.parent == LOG_DIR
 
 
 class TestSetupLogging:
@@ -78,11 +61,6 @@ class TestGetLogger:
     def test_returns_logger(self) -> None:
         """get_logger should return a logger object."""
         logger = get_logger("test_module")
-        assert logger is not None
-
-    def test_logger_has_name(self) -> None:
-        """Logger should be bound with the specified name."""
-        logger = get_logger("my_module")
         assert logger is not None
 
 

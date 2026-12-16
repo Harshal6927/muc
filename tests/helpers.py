@@ -1,4 +1,3 @@
-# Copyright (c) 2025. All rights reserved.
 """Shared pure helper functions for MUC test suites."""
 
 import json

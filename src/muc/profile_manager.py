@@ -1,4 +1,3 @@
-# Copyright (c) 2025. All rights reserved.
 """Profile management for MUC Soundboard."""
 
 import copy

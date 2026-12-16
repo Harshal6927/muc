@@ -1,4 +1,3 @@
-# Copyright (c) 2025. All rights reserved.
 """Audio cache management CLI commands."""
 
 from __future__ import annotations

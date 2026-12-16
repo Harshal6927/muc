@@ -1,4 +1,3 @@
-# Copyright (c) 2025. All rights reserved.
 """Status bar display for listen mode."""
 
 import time

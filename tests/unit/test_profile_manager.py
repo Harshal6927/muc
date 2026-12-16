@@ -1,4 +1,3 @@
-# Copyright (c) 2025. All rights reserved.
 """Tests for profile manager module."""
 
 from datetime import UTC, datetime
@@ -25,28 +24,26 @@ def _set_custom_default(manager: ProfileManager, name: str = "custom_default") -
 class TestProfile:
     """Test the Profile dataclass."""
 
-    def test_profile_creation_basic(self) -> None:
-        """Test basic profile creation."""
+    def test_profile_creation_and_display_name(self) -> None:
+        """Test basic profile creation, UTC-aware timestamps, and display_name generation."""
         profile = Profile(name="test")
         assert profile.name == "test"
         assert profile.display_name == "Test"
         assert not profile.description
         assert isinstance(profile.created_at, datetime)
         assert isinstance(profile.updated_at, datetime)
+        assert profile.created_at.tzinfo == UTC
+        assert profile.updated_at.tzinfo == UTC
 
-    def test_profile_creation_with_display_name(self) -> None:
-        """Test profile creation with custom display name."""
-        profile = Profile(name="my_profile", display_name="My Custom Profile")
-        assert profile.name == "my_profile"
-        assert profile.display_name == "My Custom Profile"
+        custom = Profile(name="my_profile", display_name="My Custom Profile")
+        assert custom.name == "my_profile"
+        assert custom.display_name == "My Custom Profile"
 
-    def test_profile_display_name_auto_generated(self) -> None:
-        """Test that display name is auto-generated from name."""
-        profile = Profile(name="csgo_competitive")
-        assert profile.display_name == "Csgo Competitive"
+        auto = Profile(name="csgo_competitive")
+        assert auto.display_name == "Csgo Competitive"
 
-    def test_profile_settings_properties(self) -> None:
-        """Test profile settings properties."""
+    def test_profile_settings_properties_and_setters(self) -> None:
+        """Test profile settings properties and setters."""
         profile = Profile(
             name="test",
             settings={
@@ -63,9 +60,6 @@ class TestProfile:
         assert profile.hotkeys == {"<f1>": "sound1"}
         assert profile.hotkey_mode == "custom"
 
-    def test_profile_settings_setters(self) -> None:
-        """Test profile settings setters."""
-        profile = Profile(name="test")
         profile.output_device_id = 10
         profile.volume = 0.5
         profile.sounds_dir = "/new/path"
@@ -78,24 +72,21 @@ class TestProfile:
         assert profile.hotkeys == {"<f2>": "sound2"}
         assert profile.hotkey_mode == "merged"
 
-    def test_profile_sounds_dirs(self) -> None:
-        """Test multiple sounds directories."""
-        profile = Profile(
-            name="test",
-            settings={"sounds_dirs": ["/path/one", "/path/two"]},
-        )
-        assert profile.sounds_dirs == ["/path/one", "/path/two"]
+    def test_profile_sounds_dirs_and_paths(self) -> None:
+        """Test sounds_dirs fallback and get_sounds_paths resolution order."""
+        multi = Profile(name="multi", settings={"sounds_dirs": ["/path/one", "/path/two"]})
+        assert multi.sounds_dirs == ["/path/one", "/path/two"]
+        assert multi.get_sounds_paths() == [Path("/path/one"), Path("/path/two")]
 
-    def test_profile_sounds_dirs_fallback_to_sounds_dir(self) -> None:
-        """Test sounds_dirs falls back to sounds_dir if not set."""
-        profile = Profile(
-            name="test",
-            settings={"sounds_dir": "/path/single"},
-        )
-        assert profile.sounds_dirs == ["/path/single"]
+        single = Profile(name="single", settings={"sounds_dir": "/path/single"})
+        assert single.sounds_dirs == ["/path/single"]
+        assert single.get_sounds_paths() == [Path("/path/single")]
 
-    def test_profile_to_dict(self) -> None:
-        """Test profile serialization to dict."""
+        empty = Profile(name="empty")
+        assert empty.get_sounds_paths() == [Path.cwd() / "sounds"]
+
+    def test_profile_serialization_round_trip(self) -> None:
+        """Test profile serialization to dict and deserialization from dict."""
         profile = Profile(
             name="test",
             display_name="Test Profile",
@@ -103,7 +94,6 @@ class TestProfile:
             settings={"volume": 0.7},
         )
         data = profile.to_dict()
-
         assert data["name"] == "test"
         assert data["display_name"] == "Test Profile"
         assert data["description"] == "A test profile"
@@ -111,30 +101,22 @@ class TestProfile:
         assert "created_at" in data
         assert "updated_at" in data
 
-    def test_profile_from_dict(self) -> None:
-        """Test profile deserialization from dict."""
-        data = {
-            "name": "test",
-            "display_name": "Test Profile",
-            "description": "A test",
-            "created_at": "2025-01-01T12:00:00",
-            "updated_at": "2025-01-02T12:00:00",
-            "settings": {"volume": 0.6},
-        }
-        profile = Profile.from_dict(data)
-
-        assert profile.name == "test"
-        assert profile.display_name == "Test Profile"
-        assert profile.description == "A test"
-        assert profile.volume == 0.6
-        assert profile.created_at.tzinfo == UTC
-        assert profile.updated_at.tzinfo == UTC
-
-    def test_profile_timestamps_are_utc_aware(self) -> None:
-        """Test that default created_at and updated_at are UTC-aware."""
-        profile = Profile(name="utc_test")
-        assert profile.created_at.tzinfo == UTC
-        assert profile.updated_at.tzinfo == UTC
+        restored = Profile.from_dict(
+            {
+                "name": "test",
+                "display_name": "Test Profile",
+                "description": "A test",
+                "created_at": "2025-01-01T12:00:00",
+                "updated_at": "2025-01-02T12:00:00",
+                "settings": {"volume": 0.6},
+            },
+        )
+        assert restored.name == "test"
+        assert restored.display_name == "Test Profile"
+        assert restored.description == "A test"
+        assert restored.volume == 0.6
+        assert restored.created_at.tzinfo == UTC
+        assert restored.updated_at.tzinfo == UTC
 
     def test_profile_extended_settings_properties(self) -> None:
         """Test new device and cache settings properties and defaults."""
@@ -157,17 +139,6 @@ class TestProfile:
         assert profile.cache_size_mb == 256
         assert profile.preload_mode == "eager"
 
-    def test_profile_get_sounds_paths(self) -> None:
-        """Test get_sounds_paths resolution order."""
-        multi = Profile(name="multi", settings={"sounds_dirs": ["/a", "/b"]})
-        assert multi.get_sounds_paths() == [Path("/a"), Path("/b")]
-
-        single = Profile(name="single", settings={"sounds_dir": "/single"})
-        assert single.get_sounds_paths() == [Path("/single")]
-
-        empty = Profile(name="empty")
-        assert empty.get_sounds_paths() == [Path.cwd() / "sounds"]
-
 
 class TestProfileManager:
     """Test the ProfileManager class."""
@@ -182,15 +153,11 @@ class TestProfileManager:
         """
         return ProfileManager(base_dir=temp_base_dir)
 
-    def test_initialization_creates_directories(self, temp_base_dir: Path) -> None:
-        """Test that initialization creates necessary directories."""
-        ProfileManager(base_dir=temp_base_dir)
+    def test_initialization_creates_directories_and_default_profile(self, temp_base_dir: Path) -> None:
+        """Test that initialization creates profiles directory and default profile."""
+        manager = ProfileManager(base_dir=temp_base_dir)
         assert (temp_base_dir / "profiles").exists()
-
-    def test_initialization_creates_default_profile(self, manager: ProfileManager) -> None:
-        """Test that initialization creates a default profile."""
-        profiles = manager.list_profiles()
-        assert "default" in profiles
+        assert "default" in manager.list_profiles()
 
     def test_list_profiles(self, manager: ProfileManager) -> None:
         """Test listing profiles."""
@@ -202,16 +169,21 @@ class TestProfileManager:
         assert "profile1" in profiles
         assert "profile2" in profiles
 
-    def test_get_profile(self, manager: ProfileManager) -> None:
-        """Test getting a profile by name."""
-        profile = manager.get_profile("default")
-        assert profile is not None
-        assert profile.name == "default"
-
-    def test_get_profile_not_found(self, manager: ProfileManager) -> None:
-        """Test getting a non-existent profile returns None."""
-        profile = manager.get_profile("nonexistent")
-        assert profile is None
+    @pytest.mark.parametrize(
+        ("name", "expected_name"),
+        [
+            ("default", "default"),
+            ("nonexistent", None),
+        ],
+    )
+    def test_get_profile(self, manager: ProfileManager, name: str, expected_name: str | None) -> None:
+        """Test getting an existing or non-existent profile by name."""
+        profile = manager.get_profile(name)
+        if expected_name is None:
+            assert profile is None
+        else:
+            assert profile is not None
+            assert profile.name == expected_name
 
     def test_get_active_profile(self, manager: ProfileManager) -> None:
         """Test getting the active profile."""
@@ -243,11 +215,6 @@ class TestProfileManager:
         assert profile.name == "new_profile"  # normalized
         assert profile.display_name == "My New Profile"
         assert profile.description == "Description"
-
-    def test_create_profile_normalizes_name(self, manager: ProfileManager) -> None:
-        """Test that profile names are normalized."""
-        profile = manager.create_profile("My Custom Profile")
-        assert profile.name == "my_custom_profile"
 
     def test_create_profile_duplicate_raises(self, manager: ProfileManager) -> None:
         """Test that creating a duplicate profile raises ValueError."""
@@ -354,42 +321,52 @@ class TestProfileManager:
         with pytest.raises(ValueError):
             manager.delete_profile(unsafe_name)
 
-    def test_switch_profile(self, manager: ProfileManager) -> None:
-        """Test switching profiles."""
-        manager.create_profile("other")
-        profile = manager.switch_profile("other")
+    @pytest.mark.parametrize(
+        ("target", "create_first", "expected_active"),
+        [
+            ("other", True, "other"),
+            ("nonexistent", False, "default"),
+        ],
+    )
+    def test_switch_profile(
+        self,
+        manager: ProfileManager,
+        target: str,
+        create_first: bool,
+        expected_active: str,
+    ) -> None:
+        """Test switching to an existing or non-existent profile."""
+        if create_first:
+            manager.create_profile(target)
+        profile = manager.switch_profile(target)
 
-        assert profile is not None
-        assert profile.name == "other"
-        assert manager.active_profile_name == "other"
+        if create_first:
+            assert profile is not None
+            assert profile.name == target
+        else:
+            assert profile is None
+        assert manager.active_profile_name == expected_active
 
-    def test_switch_profile_not_found(self, manager: ProfileManager) -> None:
-        """Test switching to non-existent profile returns None."""
-        profile = manager.switch_profile("nonexistent")
-        assert profile is None
-        assert manager.active_profile_name == "default"
-
-    def test_set_default_profile(self, manager: ProfileManager) -> None:
-        """Test setting default profile."""
-        manager.create_profile("new_default")
-        assert manager.set_default_profile("new_default")
-        assert manager.default_profile_name == "new_default"
-
-    def test_set_default_profile_not_found(self, manager: ProfileManager) -> None:
-        """Test setting nonexistent profile as default returns False."""
-        assert not manager.set_default_profile("nonexistent")
-
-    def test_active_profile_name_property(self, manager: ProfileManager) -> None:
-        """Test active_profile_name property."""
-        assert manager.active_profile_name == "default"
-        manager.active_profile_name = "other_value"
-        assert manager.active_profile_name == "other_value"
-
-    def test_default_profile_name_property(self, manager: ProfileManager) -> None:
-        """Test default_profile_name property."""
-        assert manager.default_profile_name == "default"
-        manager.default_profile_name = "other_value"
-        assert manager.default_profile_name == "other_value"
+    @pytest.mark.parametrize(
+        ("target", "create_first", "expected_result", "expected_default"),
+        [
+            ("new_default", True, True, "new_default"),
+            ("nonexistent", False, False, "default"),
+        ],
+    )
+    def test_set_default_profile(
+        self,
+        manager: ProfileManager,
+        target: str,
+        create_first: bool,
+        expected_result: bool,
+        expected_default: str,
+    ) -> None:
+        """Test setting an existing or non-existent profile as default."""
+        if create_first:
+            manager.create_profile(target)
+        assert manager.set_default_profile(target) is expected_result
+        assert manager.default_profile_name == expected_default
 
 
 class TestLegacyConfigMigration:

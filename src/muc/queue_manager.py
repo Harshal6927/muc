@@ -1,4 +1,3 @@
-# Copyright (c) 2025. All rights reserved.
 """Sound queue and playlist management for MUC Soundboard."""
 
 import json

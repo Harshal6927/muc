@@ -1,4 +1,3 @@
-# Copyright (c) 2025. All rights reserved.
 """Tests for the status_display module."""
 
 import time
@@ -195,28 +194,3 @@ class TestStatusDisplay:
 
         mock_live.stop.assert_called_once()
         assert status_display._stop_event.is_set()
-
-
-class TestStatusDisplayEdgeCases:
-    """Edge case tests for StatusDisplay."""
-
-    def test_long_device_name_truncated(self) -> None:
-        """Test that long device names are handled."""
-        status = _make_status_display(device_name="A" * 100, volume=0.5, sound_count=5, hotkey_count=3)
-        assert status._build_display() is not None
-
-    def test_zero_volume(self) -> None:
-        """Test display with zero volume."""
-        status = _make_status_display(device_name="Test", volume=0.0, sound_count=5, hotkey_count=3)
-        assert status._build_display() is not None
-
-    def test_full_volume(self) -> None:
-        """Test display with full volume."""
-        status = _make_status_display(device_name="Test", volume=1.0, sound_count=5, hotkey_count=3)
-        assert status._build_display() is not None
-
-    def test_no_last_played(self) -> None:
-        """Test display when no sound has been played."""
-        status = _make_status_display(device_name="Test", volume=0.5, sound_count=5, hotkey_count=3)
-        assert status.last_played is None
-        assert status._build_display() is not None

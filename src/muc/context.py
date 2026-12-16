@@ -1,4 +1,3 @@
-# Copyright (c) 2025. All rights reserved.
 """Shared lazy application context and error-handling Click group."""
 
 from __future__ import annotations
@@ -124,6 +123,17 @@ class AppContext:
                 sounds_dirs=profile.get_sounds_paths(),
             )
         return self._soundboard
+
+    def reset_runtime(self) -> None:
+        """Stop active audio/hotkeys and clear runtime managers so they reload from the active profile."""
+        if self._soundboard is not None:
+            self._soundboard.stop_listening()
+            self._soundboard.metadata.flush()
+        if self._audio_manager is not None:
+            self._audio_manager.stop_audio()
+        self._audio_manager = None
+        self._soundboard = None
+        self._hotkey_manager = None
 
 
 def get_app_context(ctx: click.Context) -> AppContext:

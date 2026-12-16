@@ -1,4 +1,3 @@
-# Copyright (c) 2025. All rights reserved.
 """Sound metadata management for tags, favorites, and play statistics."""
 
 import json

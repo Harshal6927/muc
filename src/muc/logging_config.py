@@ -1,4 +1,3 @@
-# Copyright (c) 2025. All rights reserved.
 """Logging configuration for MUC Soundboard."""
 
 import sys

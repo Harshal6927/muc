@@ -1,4 +1,3 @@
-# Copyright (c) 2025. All rights reserved.
 """Sound search functionality with fuzzy matching."""
 
 from difflib import SequenceMatcher

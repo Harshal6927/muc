@@ -1,4 +1,3 @@
-# Copyright (c) 2025. All rights reserved.
 """Atomic persistence helpers for JSON state files."""
 
 import json

@@ -1,4 +1,3 @@
-# Copyright (c) 2025. All rights reserved.
 """Persistent metadata scan cache for audio file validation."""
 
 import json

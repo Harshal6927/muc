@@ -1,4 +1,3 @@
-# Copyright (c) 2025. All rights reserved.
 """Thin CLI entrypoint for MUC Soundboard."""
 
 import sys
@@ -50,18 +49,30 @@ def cli(ctx: click.Context, debug: bool) -> None:
         ctx.obj.debug = debug
 
     if ctx.invoked_subcommand is None:
-        ctx.obj.console.print(
+        from muc.tui import run_tui
+
+        run_tui(ctx.obj)
+
+
+@cli.group(name="cli", cls=MUCRichGroup, invoke_without_command=True)
+@click.pass_context
+def cli_commands(ctx: click.Context) -> None:
+    """Run MUC Soundboard CLI subcommands."""
+    if ctx.invoked_subcommand is None:
+        app = ctx.obj if isinstance(ctx.obj, AppContext) else AppContext(console=console)
+        app.console.print(
             Panel.fit(
-                "[bold cyan]MUC Soundboard[/bold cyan]\n"
+                "[bold cyan]MUC Soundboard CLI[/bold cyan]\n"
                 "Play audio through your microphone in games!\n\n"
-                "Run [bold]muc --help[/bold] to see all commands.",
+                "Run [bold]muc cli --help[/bold] to see all commands.\n"
+                "Run [bold]muc[/bold] to launch the interactive TUI.",
                 border_style="cyan",
             ),
         )
 
 
 for _module in (playback, library, hotkeys, queue, profiles, tools, cache):
-    _module.register_commands(cli)
+    _module.register_commands(cli_commands)
 
 
 def main() -> None:

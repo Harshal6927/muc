@@ -1,8 +1,8 @@
-# Copyright (c) 2025. All rights reserved.
 """Tests for sounds directories manager module."""
 
 from pathlib import Path
 
+import pytest
 from rich.console import Console
 
 from muc.sounds_directories import SoundsDirectoryManager
@@ -12,16 +12,13 @@ from tests.helpers import make_sound_dir
 class TestSoundsDirectoryManager:
     """Test the SoundsDirectoryManager class."""
 
-    def test_initialization_empty(self) -> None:
-        """Test initialization with no directories."""
-        manager = SoundsDirectoryManager()
-        assert manager.directories == []
+    def test_initialization(self, temp_dir: Path) -> None:
+        """Test initialization with no directories and with existing directories."""
+        empty_manager = SoundsDirectoryManager()
+        assert empty_manager.directories == []
 
-    def test_initialization_with_directories(self, temp_dir: Path) -> None:
-        """Test initialization with directories."""
         dir1 = make_sound_dir(temp_dir, "sounds1")
         dir2 = make_sound_dir(temp_dir, "sounds2")
-
         manager = SoundsDirectoryManager([dir1, dir2])
         assert len(manager.directories) == 2
         assert dir1.resolve() in manager.directories
@@ -52,42 +49,28 @@ class TestSoundsDirectoryManager:
         assert manager.add_directory(sounds_dir)
         assert not manager.add_directory(sounds_dir)
 
-    def test_remove_directory(self, temp_dir: Path) -> None:
-        """Test removing a directory."""
-        sounds_dir = make_sound_dir(temp_dir, "sounds")
+    @pytest.mark.parametrize("exists", [True, False])
+    def test_remove_directory(self, temp_dir: Path, exists: bool) -> None:
+        """Test removing an existing or missing directory."""
+        sounds_dir = make_sound_dir(temp_dir, "sounds") if exists else temp_dir / "sounds"
+        manager = SoundsDirectoryManager([sounds_dir] if exists else [])
 
-        manager = SoundsDirectoryManager([sounds_dir])
-        assert manager.remove_directory(sounds_dir)
+        assert manager.remove_directory(sounds_dir) is exists
         assert sounds_dir.resolve() not in manager.directories
 
-    def test_remove_directory_not_found(self, temp_dir: Path) -> None:
-        """Test removing a directory that's not in the list."""
-        manager = SoundsDirectoryManager()
-        assert not manager.remove_directory(temp_dir / "sounds")
-
-    def test_scan_all_single_directory(self, temp_dir: Path) -> None:
-        """Test scanning a single directory."""
-        sounds_dir = make_sound_dir(temp_dir, "sounds", ["sound1.wav", "sound2.mp3", "readme.txt"])
-
-        manager = SoundsDirectoryManager([sounds_dir])
-        sounds = manager.scan_all()
-
-        assert "sound1" in sounds
-        assert "sound2" in sounds
-        assert "readme" not in sounds
-        assert len(sounds) == 2
-
-    def test_scan_all_multiple_directories(self, temp_dir: Path) -> None:
-        """Test scanning multiple directories."""
-        dir1 = make_sound_dir(temp_dir, "sounds1", ["sound1.wav"])
-        dir2 = make_sound_dir(temp_dir, "sounds2", ["sound2.mp3"])
+    def test_scan_all_multiple_directories_and_subdirs(self, temp_dir: Path) -> None:
+        """Test scanning across multiple directories, subdirectories, and ignoring non-audio."""
+        dir1 = make_sound_dir(temp_dir, "sounds1", ["sound1.wav", "subdir/sound2.mp3", "readme.txt"])
+        dir2 = make_sound_dir(temp_dir, "sounds2", ["sound3.ogg"])
 
         manager = SoundsDirectoryManager([dir1, dir2])
         sounds = manager.scan_all()
 
         assert "sound1" in sounds
         assert "sound2" in sounds
-        assert len(sounds) == 2
+        assert "sound3" in sounds
+        assert "readme" not in sounds
+        assert len(sounds) == 3
 
     def test_scan_all_later_directory_overrides(self, temp_dir: Path) -> None:
         """Test that later directories override earlier ones for same name."""
@@ -113,16 +96,6 @@ class TestSoundsDirectoryManager:
         assert "sound" in sounds
         assert len(sounds) == 1
 
-    def test_scan_all_recursive(self, temp_dir: Path) -> None:
-        """Test that scan_all finds files in subdirectories."""
-        sounds_dir = make_sound_dir(temp_dir, "sounds", ["sound1.wav", "subdir/sound2.wav"])
-
-        manager = SoundsDirectoryManager([sounds_dir])
-        sounds = manager.scan_all()
-
-        assert "sound1" in sounds
-        assert "sound2" in sounds
-
     def test_scan_directory(self, temp_dir: Path) -> None:
         """Test scanning a single directory without adding to manager."""
         sounds_dir = make_sound_dir(temp_dir, "sounds", ["sound.wav"])
@@ -144,43 +117,37 @@ class TestSoundsDirectoryManager:
         assert counts[dir1.resolve()] == 2
         assert counts[dir2.resolve()] == 1
 
-    def test_get_directories_as_strings(self, temp_dir: Path) -> None:
-        """Test getting directories as string list."""
-        dir1 = make_sound_dir(temp_dir, "sounds1")
-        dir2 = make_sound_dir(temp_dir, "sounds2")
-
-        manager = SoundsDirectoryManager([dir1, dir2])
-        strings = manager.get_directories_as_strings()
-
-        assert len(strings) == 2
-        assert all(isinstance(s, str) for s in strings)
-
-    def test_from_strings(self, temp_dir: Path) -> None:
-        """Test creating manager from string list."""
+    def test_string_round_trip(self, temp_dir: Path) -> None:
+        """Test creating manager from string list and exporting directories as strings."""
         dir1 = make_sound_dir(temp_dir, "sounds1")
         dir2 = make_sound_dir(temp_dir, "sounds2")
 
         manager = SoundsDirectoryManager.from_strings([str(dir1), str(dir2)])
-
         assert len(manager.directories) == 2
 
-    def test_find_sound(self, temp_dir: Path) -> None:
-        """Test finding a specific sound."""
+        strings = manager.get_directories_as_strings()
+        assert len(strings) == 2
+        assert all(isinstance(s, str) for s in strings)
+
+    @pytest.mark.parametrize(
+        ("query", "found"),
+        [
+            ("target", True),
+            ("nonexistent", False),
+        ],
+    )
+    def test_find_sound(self, temp_dir: Path, query: str, found: bool) -> None:
+        """Test finding an existing or nonexistent sound."""
         sounds_dir = make_sound_dir(temp_dir, "sounds", ["target.wav"])
-
         manager = SoundsDirectoryManager([sounds_dir])
-        result = manager.find_sound("target")
+        result = manager.find_sound(query)
 
-        assert result is not None
-        _source_dir, file_path = result
-        assert file_path == sounds_dir / "target.wav"
-
-    def test_find_sound_not_found(self, temp_dir: Path) -> None:
-        """Test finding a sound that doesn't exist."""
-        sounds_dir = make_sound_dir(temp_dir, "sounds")
-
-        manager = SoundsDirectoryManager([sounds_dir])
-        assert manager.find_sound("nonexistent") is None
+        if found:
+            assert result is not None
+            _source_dir, file_path = result
+            assert file_path == sounds_dir / "target.wav"
+        else:
+            assert result is None
 
     def test_find_sound_returns_last_match(self, temp_dir: Path) -> None:
         """Test that find_sound returns the last match (override behavior)."""
@@ -194,60 +161,46 @@ class TestSoundsDirectoryManager:
         source_dir, _file_path = result
         assert source_dir == dir2.resolve()
 
-    def test_get_conflicts(self, temp_dir: Path) -> None:
-        """Test getting sounds with name conflicts."""
-        dir1 = make_sound_dir(temp_dir, "sounds1", ["conflict.wav", "unique.wav"])
-        dir2 = make_sound_dir(temp_dir, "sounds2", ["conflict.mp3"])
+    @pytest.mark.parametrize("has_conflicts", [True, False])
+    def test_get_conflicts(self, temp_dir: Path, has_conflicts: bool) -> None:
+        """Test getting sounds with name conflicts and when none exist."""
+        dir1 = make_sound_dir(temp_dir, "sounds1", ["conflict.wav", "unique.wav"] if has_conflicts else ["sound1.wav"])
+        dir2 = make_sound_dir(temp_dir, "sounds2", ["conflict.mp3"] if has_conflicts else ["sound2.wav"])
 
         manager = SoundsDirectoryManager([dir1, dir2])
         conflicts = manager.get_conflicts()
 
-        assert "conflict" in conflicts
-        assert "unique" not in conflicts
-        assert len(conflicts["conflict"]) == 2
+        if has_conflicts:
+            assert "conflict" in conflicts
+            assert "unique" not in conflicts
+            assert len(conflicts["conflict"]) == 2
+        else:
+            assert len(conflicts) == 0
 
-    def test_get_conflicts_no_conflicts(self, temp_dir: Path) -> None:
-        """Test get_conflicts when there are no conflicts."""
-        dir1 = make_sound_dir(temp_dir, "sounds1", ["sound1.wav"])
-        dir2 = make_sound_dir(temp_dir, "sounds2", ["sound2.wav"])
-
-        manager = SoundsDirectoryManager([dir1, dir2])
-        assert len(manager.get_conflicts()) == 0
-
-    def test_list_directories(self, temp_dir: Path, console: Console) -> None:
-        """Test list_directories outputs a table."""
-        sounds_dir = make_sound_dir(temp_dir, "sounds", ["sound.wav"])
-
-        manager = SoundsDirectoryManager([sounds_dir])
+    @pytest.mark.parametrize("configured", [True, False])
+    def test_list_directories(self, temp_dir: Path, console: Console, configured: bool) -> None:
+        """Test list_directories outputs table when configured or message when empty."""
+        dirs = [make_sound_dir(temp_dir, "sounds", ["sound.wav"])] if configured else []
+        manager = SoundsDirectoryManager(dirs)
         manager.list_directories(console)
 
-        assert "Sounds Directories" in console.export_text()
+        expected = "Sounds Directories" if configured else "No sounds directories configured"
+        assert expected in console.export_text()
 
-    def test_list_directories_empty(self, console: Console) -> None:
-        """Test list_directories with no directories."""
-        manager = SoundsDirectoryManager()
-        manager.list_directories(console)
-
-        assert "No sounds directories configured" in console.export_text()
-
-    def test_show_conflicts(self, temp_dir: Path, console: Console) -> None:
-        """Test show_conflicts outputs conflict information."""
-        dir1 = make_sound_dir(temp_dir, "sounds1", ["conflict.wav"])
-        dir2 = make_sound_dir(temp_dir, "sounds2", ["conflict.mp3"])
-
-        manager = SoundsDirectoryManager([dir1, dir2])
-        manager.show_conflicts(console)
-
-        assert "conflict" in console.export_text().lower()
-
-    def test_show_conflicts_no_conflicts(self, temp_dir: Path, console: Console) -> None:
-        """Test show_conflicts when there are no conflicts."""
-        sounds_dir = make_sound_dir(temp_dir, "sounds", ["unique.wav"])
-
-        manager = SoundsDirectoryManager([sounds_dir])
-        manager.show_conflicts(console)
-
-        assert "No sound name conflicts found" in console.export_text()
+    @pytest.mark.parametrize("has_conflicts", [True, False])
+    def test_show_conflicts(self, temp_dir: Path, console: Console, has_conflicts: bool) -> None:
+        """Test show_conflicts outputs conflict details or no-conflicts message."""
+        if has_conflicts:
+            dir1 = make_sound_dir(temp_dir, "sounds1", ["conflict.wav"])
+            dir2 = make_sound_dir(temp_dir, "sounds2", ["conflict.mp3"])
+            manager = SoundsDirectoryManager([dir1, dir2])
+            manager.show_conflicts(console)
+            assert "conflict" in console.export_text().lower()
+        else:
+            sounds_dir = make_sound_dir(temp_dir, "sounds", ["unique.wav"])
+            manager = SoundsDirectoryManager([sounds_dir])
+            manager.show_conflicts(console)
+            assert "No sound name conflicts found" in console.export_text()
 
     def test_supported_formats(self, temp_dir: Path) -> None:
         """Test that all supported formats are detected."""

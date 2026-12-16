@@ -1,4 +1,3 @@
-# Copyright (c) 2025. All rights reserved.
 # ruff: noqa: DOC201, DOC402
 """Shared pytest fixtures for MUC tests."""
 

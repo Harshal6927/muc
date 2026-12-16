@@ -1,4 +1,3 @@
-# Copyright (c) 2025. All rights reserved.
 """MUC Soundboard package."""
 
 from importlib.metadata import PackageNotFoundError, version

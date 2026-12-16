@@ -1,4 +1,3 @@
-# Copyright (c) 2025. All rights reserved.
 """Audio device management and playback functionality."""
 
 import time

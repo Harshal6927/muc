@@ -1,4 +1,3 @@
-# Copyright (c) 2025. All rights reserved.
 """Audio manipulation utilities for trimming and normalization."""
 
 from collections.abc import Callable
