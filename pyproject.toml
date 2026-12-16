@@ -13,7 +13,7 @@ description = "Play audio through your microphone in games using hotkeys"
 name = "muc"
 readme = "README.md"
 requires-python = ">=3.11"
-version = "0.5.2"
+version = "0.6.0"
 
 [project.optional-dependencies]
 yt-dlp = ["yt-dlp>=2026.12.6"]
