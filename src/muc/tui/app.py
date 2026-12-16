@@ -106,6 +106,11 @@ class MUCApp(App[None], inherit_bindings=False):
         """Return whether the global hotkey listener is active."""
         return self._is_listening
 
+    @property
+    def current_sound(self) -> str | None:
+        """Return the most recently triggered sound name, if any."""
+        return self._current_sound
+
     def compose(self) -> ComposeResult:
         """Compose Header, StatusBar, TabbedContent, and Footer."""
         yield Header(show_clock=True)
@@ -158,6 +163,7 @@ class MUCApp(App[None], inherit_bindings=False):
         if not self.audio_manager.is_playing() and self._current_sound is not None:
             self._current_sound = None
         self.refresh_status_bar()
+        self._sync_now_playing()
 
     def _flush_metadata_if_listening(self) -> None:
         if self._is_listening:
@@ -179,14 +185,22 @@ class MUCApp(App[None], inherit_bindings=False):
         """Record the most recently triggered sound name."""
         self._current_sound = sound_name
 
+    def _sync_now_playing(self) -> None:
+        """Sync the SoundsTab now-playing row indicator with current audio state."""
+        active = self._current_sound if self.audio_manager.is_playing() else None
+        with contextlib.suppress(NoMatches):
+            self.query_one("#sounds-tab", SoundsTab).set_now_playing(active)
+
     def refresh_status_bar(self) -> None:
         """Update the docked StatusBar from current runtime state."""
         if not self.is_running:
             return
+        profile_name = self.profile_manager.active_profile_name
+        self.sub_title = f"Profile: {profile_name}"
         with contextlib.suppress(NoMatches):
             bar = self.query_one("#status-bar", StatusBar)
             bar.refresh_status(
-                profile_name=self.profile_manager.active_profile_name,
+                profile_name=profile_name,
                 device_name=self._get_device_name(),
                 volume=self.audio_manager.volume,
                 is_playing=self.audio_manager.is_playing(),
@@ -219,6 +233,7 @@ class MUCApp(App[None], inherit_bindings=False):
             self._current_sound = sound_name
             self.refresh_all_tabs()
             self.refresh_status_bar()
+            self._sync_now_playing()
         else:
             self.notify(f"Could not play '{sound_name}'.", severity="error")
         return started
@@ -240,6 +255,7 @@ class MUCApp(App[None], inherit_bindings=False):
     def _on_hotkey_played(self, sound_name: str) -> None:
         self._current_sound = sound_name
         self.refresh_status_bar()
+        self._sync_now_playing()
 
     def _handle_quit_hotkey_threadsafe(self) -> None:
         """Bridge quit hotkey callback onto Textual's event loop."""
@@ -320,6 +336,7 @@ class MUCApp(App[None], inherit_bindings=False):
             self.audio_manager.stop_audio()
         self._current_sound = None
         self.refresh_status_bar()
+        self._sync_now_playing()
 
     def action_toggle_listen(self) -> None:
         """Toggle global hotkey listening."""

@@ -59,15 +59,11 @@ class StatusBar(Horizontal):
 
         listen_str = "[bold green]🎧 Listening[/bold green]" if is_listening else "[dim]Listener Off[/dim]"
 
-        short_device = device_name[:22] + "…" if len(device_name) > 23 else device_name
-        info_text = (
-            f"[bold cyan]{profile_name}[/bold cyan] │ "
-            f"Device: [cyan]{short_device}[/cyan] │ "
-            f"Vol: {vol_bar} │ "
-            f"{play_str} │ "
-            f"{listen_str} ({hotkey_count} keys / {sound_count} sounds)"
-        )
-        self.query_one("#status-info", Static).update(info_text)
+        short_device = device_name[:27] + "…" if len(device_name) > 28 else device_name
+        line1 = f"[bold cyan]{profile_name}[/bold cyan] │ Device: [cyan]{short_device}[/cyan] │ Vol: {vol_bar}"
+        listen_str = "[bold green]🎧 Listening[/bold green]" if is_listening else "[dim]○ Listener off[/dim]"
+        line2 = f"{play_str} │ {listen_str} │ [dim]{hotkey_count} hotkeys · {sound_count} sounds[/dim]"
+        self.query_one("#status-info", Static).update(f"{line1}\n{line2}")
 
         listen_btn = self.query_one("#btn-status-listen", Button)
         if is_listening:

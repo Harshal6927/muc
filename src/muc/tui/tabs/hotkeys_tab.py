@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, cast
 
+from rich.text import Text
 from textual.app import ComposeResult
 from textual.containers import Container, Horizontal
 from textual.widgets import Button, DataTable, Input, Label, Select, Static
@@ -30,13 +31,14 @@ class HotkeysTab(Container):
         """Compose listener controls, mode selector, and bindings table."""
         with Horizontal(classes="toolbar"):
             yield Button("▶ Start Listening", id="btn-hk-listen", variant="primary")
-            yield Label("Mode:", classes="form-label")
+            yield Label("Mode:")
             yield Select(
                 [("Merged (Default + Custom)", "merged"), ("Default (F1-F10)", "default"), ("Custom Only", "custom")],
                 value="merged",
                 id="select-hk-mode",
                 allow_blank=False,
             )
+            yield Label("Quit key:")
             yield Input(value="<ctrl>+<shift>+q", placeholder="Quit hotkey", id="input-quit-key")
         yield DataTable(id="hotkeys-table", cursor_type="row")
         yield Static("", id="hotkeys-hint", classes="hint-text")
@@ -77,7 +79,7 @@ class HotkeysTab(Container):
         self._row_hotkeys = sorted_keys
         for key in sorted_keys:
             sound_name = sb.hotkeys[key]
-            source = "Custom" if key in custom_bindings else "Default"
+            source = Text("Custom", style="bold magenta") if key in custom_bindings else Text("Default", style="dim")
             table.add_row(key.upper(), sound_name, source, key=key)
 
         hint = self.query_one("#hotkeys-hint", Static)

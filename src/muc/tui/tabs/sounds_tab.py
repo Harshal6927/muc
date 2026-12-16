@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import contextlib
 from typing import TYPE_CHECKING, cast
 
+from rich.text import Text
 from textual.app import ComposeResult
 from textual.containers import Container, Horizontal
 from textual.widgets import Button, DataTable, Input, Select, Static
@@ -23,6 +25,7 @@ class SoundsTab(Container):
         super().__init__(**kwargs)  # type: ignore[arg-type]
         self._row_sounds: list[str] = []
         self._filter_mode: str = "__all__"
+        self._now_playing: str | None = None
 
     @property
     def muc_app(self) -> MUCApp:
@@ -52,8 +55,27 @@ class SoundsTab(Container):
     def on_mount(self) -> None:
         """Configure table columns and populate initial rows."""
         table = self.query_one("#sounds-table", DataTable)
-        table.add_columns("★", "Sound Name", "Hotkey", "Vol", "Tags", "Plays")
+        table.add_column("★", key="fav", width=2)
+        table.add_column("Sound Name", key="name", width=40)
+        table.add_column("Hotkey", key="hotkey", width=16)
+        table.add_column("Vol", key="vol", width=6)
+        table.add_column("Tags", key="tags", width=30)
+        table.add_column("Plays", key="plays", width=6)
         self.refresh_data()
+
+    def set_now_playing(self, sound_name: str | None) -> None:
+        """Highlight the currently playing sound row in the table."""
+        if sound_name == self._now_playing:
+            return
+        prev = self._now_playing
+        self._now_playing = sound_name
+        table = self.query_one("#sounds-table", DataTable)
+        if prev is not None:
+            with contextlib.suppress(Exception):
+                table.update_cell(prev, "name", prev)
+        if sound_name is not None:
+            with contextlib.suppress(Exception):
+                table.update_cell(sound_name, "name", Text(f"▶ {sound_name}", style="bold green"))
 
     def refresh_data(self) -> None:
         """Refresh filter options and sound table rows from the soundboard."""
@@ -101,6 +123,7 @@ class SoundsTab(Container):
             display_names = all_names
 
         sound_to_hotkey = {v: k for k, v in sb.hotkeys.items()}
+        prev_selected = self.get_selected_sound()
         table = self.query_one("#sounds-table", DataTable)
         table.clear()
         self._row_sounds = display_names
@@ -108,13 +131,17 @@ class SoundsTab(Container):
         for name in display_names:
             meta = meta_mgr.get_metadata(name)
             fav_mark = "★" if meta.favorite else ""
+            name_cell: str | Text = Text(f"▶ {name}", style="bold green") if name == self._now_playing else name
             hotkey = sound_to_hotkey.get(name)
             hotkey_str = hotkey.upper() if hotkey else "-"
             vol_str = f"{int(round(meta.volume * 100))}%"
             tags_str = ", ".join(meta.tags[:3]) if meta.tags else "-"
             if len(meta.tags) > 3:
                 tags_str += "…"
-            table.add_row(fav_mark, name, hotkey_str, vol_str, tags_str, str(meta.play_count), key=name)
+            table.add_row(fav_mark, name_cell, hotkey_str, vol_str, tags_str, str(meta.play_count), key=name)
+
+        if prev_selected is not None and prev_selected in display_names:
+            table.move_cursor(row=display_names.index(prev_selected))
 
         hint = self.query_one("#sounds-empty-hint", Static)
         if not sb.sounds:
@@ -122,7 +149,7 @@ class SoundsTab(Container):
         elif not display_names:
             hint.update("No sounds match the current search or filter.")
         else:
-            hint.update(f"Showing {len(display_names)} of {len(sb.sounds)} sound(s)")
+            hint.update(f"Showing {len(display_names)} of {len(sb.sounds)} sound(s)  │  Enter to play")
 
     def get_selected_sound(self) -> str | None:
         """Return the currently highlighted sound name, if any."""

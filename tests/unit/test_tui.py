@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
-from textual.widgets import Button, DataTable, Input, Select, Static, TabbedContent
+from textual.widgets import Button, DataTable, Header, Input, Select, Static, TabbedContent
 
 from muc.audio_tools import AudioNormalizer, AudioTrimmer
 from muc.context import AppContext
@@ -421,5 +421,81 @@ class TestSettingsAndToolsTabs:
 
             # After exiting run_test, on_unmount should have stopped listening
             assert app.soundboard.listener is None
+
+        asyncio.run(run())
+
+    def test_status_bar_does_not_overlap_header(self, tmp_path: Path, tui_env: Path) -> None:
+        async def run() -> None:
+            app = _make_app(tmp_path, tui_env)
+            async with app.run_test(size=(120, 40)) as pilot:
+                await pilot.pause()
+                header = app.query_one(Header)
+                status_bar = app.query_one("#status-bar")
+                assert status_bar.region.y >= header.region.bottom
+
+        asyncio.run(run())
+
+    def test_now_playing_row_indicator(self, tmp_path: Path, tui_env: Path) -> None:
+        async def run() -> None:
+            app = _make_app(tmp_path, tui_env)
+            async with app.run_test(size=(120, 40)) as pilot:
+                await pilot.pause()
+                sounds_tab = app.query_one("#sounds-tab")
+                table = app.query_one("#sounds-table", DataTable)
+                first_name = sorted(app.soundboard.sounds.keys())[0]
+
+                with patch.object(app.audio_manager, "is_playing", return_value=True):
+                    assert app.play_sound(first_name) is True
+                    await pilot.pause()
+                    cell_val = table.get_cell(first_name, "name")
+                    assert "▶" in str(cell_val)
+
+                sounds_tab.set_now_playing(None)  # type: ignore[attr-defined]
+                await pilot.pause()
+                assert str(table.get_cell(first_name, "name")) == first_name
+
+        asyncio.run(run())
+
+    def test_sounds_table_preserves_cursor_on_refresh(self, tmp_path: Path, tui_env: Path) -> None:
+        async def run() -> None:
+            app = _make_app(tmp_path, tui_env)
+            async with app.run_test(size=(120, 40)) as pilot:
+                await pilot.pause()
+                sounds_tab = app.query_one("#sounds-tab")
+                table = app.query_one("#sounds-table", DataTable)
+                table.move_cursor(row=2)
+                await pilot.pause()
+                selected_before = sounds_tab.get_selected_sound()  # type: ignore[attr-defined]
+                assert selected_before is not None
+
+                await pilot.click("#btn-sound-fav")
+                await pilot.pause()
+                assert sounds_tab.get_selected_sound() == selected_before  # type: ignore[attr-defined]
+
+        asyncio.run(run())
+
+    def test_queue_and_playlist_hints(self, tmp_path: Path, tui_env: Path) -> None:
+        async def run() -> None:
+            app = _make_app(tmp_path, tui_env)
+            async with app.run_test(size=(120, 40)) as pilot:
+                await pilot.pause()
+                app.query_one("#main-tabs", TabbedContent).active = "tab-queue"
+                await pilot.pause()
+
+                q_hint = str(app.query_one("#queue-hint", Static).render())
+                pl_hint = str(app.query_one("#playlists-hint", Static).render())
+                assert "Queue is empty" in q_hint
+                assert "No saved playlists" in pl_hint
+
+                first_name = sorted(app.soundboard.sounds.keys())[0]
+                app.queue_manager.add(first_name)
+                app.queue_manager.save_playlist("chill")
+                app.query_one("#queue-tab").refresh_data()  # type: ignore[attr-defined]
+                await pilot.pause()
+
+                q_hint_after = str(app.query_one("#queue-hint", Static).render())
+                pl_hint_after = str(app.query_one("#playlists-hint", Static).render())
+                assert "1 sound(s) queued" in q_hint_after
+                assert "1 playlist(s)" in pl_hint_after
 
         asyncio.run(run())

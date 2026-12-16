@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
+from rich.text import Text
 from textual import work
 from textual.app import ComposeResult
 from textual.containers import Container, Horizontal, Vertical
@@ -43,14 +44,17 @@ class SettingsTab(Container):
                     yield Button("↻ Refresh", id="btn-dev-refresh")
                 with Vertical(classes="form-grid"):
                     yield Label("Master Volume", classes="pane-title")
-                    with Horizontal(classes="form-row"):
-                        yield Button("-10%", id="btn-vol-m10")
-                        yield Button("-5%", id="btn-vol-m5")
-                        yield Button("+5%", id="btn-vol-p5")
-                        yield Button("+10%", id="btn-vol-p10")
-                        yield Button("Mute", id="btn-vol-mute", variant="warning")
+                    with Horizontal(classes="vol-row"):
+                        yield Static("", id="master-vol-display")
+                        yield Button("-10%", id="btn-vol-m10", compact=True)
+                        yield Button("-5%", id="btn-vol-m5", compact=True)
+                        yield Button("+5%", id="btn-vol-p5", compact=True)
+                        yield Button("+10%", id="btn-vol-p10", compact=True)
+                        yield Button("Mute", id="btn-vol-mute", variant="warning", compact=True)
+                    with Horizontal(classes="vol-row"):
+                        yield Label("Exact %:")
                         yield Input(value="100", placeholder="0-100", id="input-master-vol")
-                        yield Button("Apply %", id="btn-vol-apply", variant="primary")
+                        yield Button("Apply %", id="btn-vol-apply", variant="primary", compact=True)
 
             with TabPane("Profiles", id="subtab-profiles"):
                 yield DataTable(id="profiles-table", cursor_type="row")
@@ -107,10 +111,13 @@ class SettingsTab(Container):
             devices = []
         for idx, dev in enumerate(devices):
             self._device_ids.append(idx)
-            status = "SELECTED" if am.output_device_id == idx else ""
+            is_selected = am.output_device_id == idx
+            is_input_only = int(dev["max_output_channels"]) == 0
+            status = Text("✓ Selected", style="bold green") if is_selected else Text("")
+            dev_name = Text(str(dev["name"]), style="dim") if is_input_only else str(dev["name"])
             table.add_row(
                 str(idx),
-                str(dev["name"]),
+                dev_name,
                 str(dev["max_input_channels"]),
                 str(dev["max_output_channels"]),
                 status,
@@ -118,7 +125,11 @@ class SettingsTab(Container):
             )
 
     def _refresh_volume(self) -> None:
-        pct = int(round(self.muc_app.audio_manager.volume * 100))
+        vol = self.muc_app.audio_manager.volume
+        pct = int(round(vol * 100))
+        filled = max(0, min(20, int(round(vol * 20))))
+        bar = f"[cyan]{'█' * filled}[/cyan][dim]{'░' * (20 - filled)}[/dim] [bold]{pct}%[/bold]"
+        self.query_one("#master-vol-display", Static).update(bar)
         self.query_one("#input-master-vol", Input).value = str(pct)
 
     def _refresh_profiles(self) -> None:
@@ -132,12 +143,14 @@ class SettingsTab(Container):
             p = pm.get_profile(name)
             if p is None:
                 continue
-            flags = []
+            status_parts: list[tuple[str, str]] = []
             if name == active:
-                flags.append("ACTIVE")
+                status_parts.append(("● Active", "bold green"))
             if name == default:
-                flags.append("DEFAULT")
-            status = ", ".join(flags) if flags else "-"
+                if status_parts:
+                    status_parts.append(("  ", ""))
+                status_parts.append(("★ Default", "yellow"))
+            status = Text.assemble(*status_parts) if status_parts else Text("-", style="dim")
             dev = str(p.output_device_id) if p.output_device_id is not None else "-"
             vol = f"{int(round(p.volume * 100))}%"
             table.add_row(name, p.display_name, status, dev, vol, key=name)
@@ -153,7 +166,7 @@ class SettingsTab(Container):
         for idx, (path_obj, dir_resolved) in enumerate(zip(paths, manager.directories, strict=False), 1):
             exists = dir_resolved.exists()
             cnt = counts.get(dir_resolved, 0)
-            status = "OK" if exists else "NOT FOUND"
+            status = Text("✓ OK", style="green") if exists else Text("✗ Not found", style="red")
             table.add_row(str(idx), str(path_obj), str(cnt), status)
 
         conflicts = manager.get_conflicts()
@@ -161,9 +174,9 @@ class SettingsTab(Container):
         if conflicts:
             names = ", ".join(sorted(conflicts.keys())[:5])
             suffix = "…" if len(conflicts) > 5 else ""
-            conflict_widget.update(f"⚠ {len(conflicts)} sound name conflict(s): {names}{suffix}")
+            conflict_widget.update(f"[yellow]⚠[/yellow] {len(conflicts)} sound name conflict(s): {names}{suffix}")
         else:
-            conflict_widget.update("No sound name conflicts across directories.")
+            conflict_widget.update("[green]✓[/green] No sound name conflicts across directories.")
 
     def _refresh_cache(self) -> None:
         am = self.muc_app.audio_manager

@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, cast
 from textual import work
 from textual.app import ComposeResult
 from textual.containers import Container, Horizontal, Vertical
-from textual.widgets import Button, DataTable, Label
+from textual.widgets import Button, DataTable, Label, Static
 
 from muc.tui.screens.modals import ConfirmModal, SavePlaylistModal
 
@@ -31,16 +31,17 @@ class QueueTab(Container):
         return cast("MUCApp", self.app)
 
     def compose(self) -> ComposeResult:
-        """Compose split Queue and Saved Playlists panes."""
+        """Compose playback toolbar and split Queue and Saved Playlists panes."""
+        with Horizontal(classes="toolbar"):
+            yield Button("▶ Play Queue", id="btn-queue-play", variant="primary")
+            yield Button("⏹ Stop", id="btn-queue-stop", variant="warning")
+            yield Button("⏭ Skip", id="btn-queue-skip")
+            yield Button("🔀 Shuffle", id="btn-queue-shuffle")
         with Horizontal(classes="split-panes"):
             with Vertical(classes="split-left"):
                 yield Label("Playback Queue", classes="pane-title")
                 yield DataTable(id="queue-table", cursor_type="row")
-                with Horizontal(classes="action-bar"):
-                    yield Button("▶ Play Queue", id="btn-queue-play", variant="primary")
-                    yield Button("⏹ Stop", id="btn-queue-stop", variant="warning")
-                    yield Button("⏭ Skip", id="btn-queue-skip")
-                    yield Button("🔀 Shuffle", id="btn-queue-shuffle")
+                yield Static("", id="queue-hint", classes="pane-hint")
                 with Horizontal(classes="action-bar"):
                     yield Button("Remove", id="btn-queue-remove")
                     yield Button("Clear", id="btn-queue-clear")
@@ -48,6 +49,7 @@ class QueueTab(Container):
             with Vertical(classes="split-right"):
                 yield Label("Saved Playlists", classes="pane-title")
                 yield DataTable(id="playlists-table", cursor_type="row")
+                yield Static("", id="playlists-hint", classes="pane-hint")
                 with Horizontal(classes="action-bar"):
                     yield Button("Load (Replace)", id="btn-pl-load", variant="primary")
                     yield Button("Append", id="btn-pl-append")
@@ -75,6 +77,18 @@ class QueueTab(Container):
         self._playlist_names = sorted(playlists.keys())
         for pl_name in self._playlist_names:
             pl_table.add_row(pl_name, str(playlists[pl_name]), key=pl_name)
+
+        queue_hint = self.query_one("#queue-hint", Static)
+        if self._queue_items:
+            queue_hint.update(f"{len(self._queue_items)} sound(s) queued")
+        else:
+            queue_hint.update("Queue is empty — add sounds from the Sounds tab with + Queue.")
+
+        pl_hint = self.query_one("#playlists-hint", Static)
+        if self._playlist_names:
+            pl_hint.update(f"{len(self._playlist_names)} playlist(s)")
+        else:
+            pl_hint.update("No saved playlists — build a queue, then Save Playlist.")
 
     def _selected_queue_sound(self) -> str | None:
         table = self.query_one("#queue-table", DataTable)
