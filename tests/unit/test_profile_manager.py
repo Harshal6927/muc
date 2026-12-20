@@ -139,6 +139,21 @@ class TestProfile:
         assert profile.cache_size_mb == 256
         assert profile.preload_mode == "eager"
 
+    def test_profile_ptt_settings_properties(self) -> None:
+        """Test Push-to-Talk settings defaults, setters, and serialization round-trip."""
+        profile = Profile(name="test")
+        assert profile.ptt_enabled is False
+        assert profile.ptt_key is None
+
+        profile.ptt_key = "v"
+        profile.ptt_enabled = True
+        assert profile.ptt_key == "v"
+        assert profile.ptt_enabled is True
+
+        restored = Profile.from_dict(profile.to_dict())
+        assert restored.ptt_key == "v"
+        assert restored.ptt_enabled is True
+
 
 class TestProfileManager:
     """Test the ProfileManager class."""

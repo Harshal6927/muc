@@ -13,6 +13,7 @@ from textual.css.query import NoMatches
 from textual.widgets import Footer, Header, Input, TabbedContent, TabPane
 
 from muc.context import AppContext
+from muc.push_to_talk import format_ptt_key
 from muc.tui.tabs.hotkeys_tab import HotkeysTab
 from muc.tui.tabs.queue_tab import QueueTab
 from muc.tui.tabs.settings_tab import SettingsTab
@@ -27,6 +28,7 @@ if TYPE_CHECKING:
     from muc.hotkey_manager import HotkeyManager
     from muc.metadata import MetadataManager
     from muc.profile_manager import ProfileManager
+    from muc.push_to_talk import PushToTalkManager
     from muc.queue_manager import QueueManager
     from muc.soundboard import Soundboard
 
@@ -41,6 +43,7 @@ class MUCApp(App[None], inherit_bindings=False):
         Binding("ctrl+c", "quit", "Quit", priority=True),
         Binding("s", "stop_audio", "Stop"),
         Binding("l", "toggle_listen", "Listen"),
+        Binding("p", "toggle_ptt", "PTT"),
         Binding("r", "rescan_sounds", "Rescan"),
         Binding("minus", "volume_down", "Vol -"),
         Binding("plus", "volume_up", "Vol +"),
@@ -85,6 +88,11 @@ class MUCApp(App[None], inherit_bindings=False):
     def hotkey_manager(self) -> HotkeyManager:
         """Return the shared HotkeyManager."""
         return self.app_context.hotkey_manager
+
+    @property
+    def ptt_manager(self) -> PushToTalkManager:
+        """Return the shared PushToTalkManager."""
+        return self.app_context.ptt_manager
 
     @property
     def queue_manager(self) -> QueueManager:
@@ -156,6 +164,8 @@ class MUCApp(App[None], inherit_bindings=False):
             self.app_context._soundboard.on_hotkey_play = None
         if self.app_context._audio_manager is not None:
             self.app_context._audio_manager.stop_audio()
+        if self.app_context._ptt_manager is not None:
+            self.app_context._ptt_manager.release()
 
     def _poll_playback_status(self) -> None:
         if not self.is_running:
@@ -208,6 +218,8 @@ class MUCApp(App[None], inherit_bindings=False):
                 is_listening=self._is_listening,
                 sound_count=len(self.soundboard.sounds),
                 hotkey_count=len(self.soundboard.hotkeys),
+                ptt_enabled=self.ptt_manager.enabled,
+                ptt_key=self.ptt_manager.key,
             )
 
     def refresh_all_tabs(self) -> None:
@@ -246,6 +258,50 @@ class MUCApp(App[None], inherit_bindings=False):
         profile.volume = self.audio_manager.volume
         self.profile_manager.save_profile(profile)
         self.refresh_status_bar()
+
+    def set_ptt_key(self, raw_key: str) -> bool:
+        """Validate, apply, and persist a Push-to-Talk key."""
+        try:
+            normalized = self.ptt_manager.set_key(raw_key)
+        except ValueError:
+            self.notify(
+                f"Invalid Push-to-Talk key: {raw_key}. Examples: v, space, caps_lock, lalt",
+                severity="error",
+            )
+            return False
+        profile = self.profile_manager.get_active_profile()
+        profile.ptt_key = normalized
+        self.profile_manager.save_profile(profile)
+        self.refresh_status_bar()
+        self.notify(f"Push-to-Talk key set to {format_ptt_key(normalized)}.")
+        return True
+
+    def clear_ptt_key(self) -> None:
+        """Clear the Push-to-Talk key, disable PTT, and persist to the active profile."""
+        self.ptt_manager.set_enabled(False)
+        self.ptt_manager.set_key(None)
+        profile = self.profile_manager.get_active_profile()
+        profile.ptt_key = None
+        profile.ptt_enabled = False
+        self.profile_manager.save_profile(profile)
+        self.refresh_status_bar()
+        self.notify("Push-to-Talk key cleared and disabled.")
+
+    def set_ptt_enabled(self, enabled: bool) -> bool:
+        """Enable or disable Push-to-Talk and persist to the active profile."""
+        if enabled and self.ptt_manager.key is None:
+            self.notify("Set a Push-to-Talk key in Settings → Push-to-Talk first.", severity="warning")
+            return False
+        self.ptt_manager.set_enabled(enabled)
+        profile = self.profile_manager.get_active_profile()
+        profile.ptt_enabled = enabled
+        self.profile_manager.save_profile(profile)
+        self.refresh_status_bar()
+        if enabled:
+            self.notify(f"Push-to-Talk enabled ({format_ptt_key(self.ptt_manager.key)}).")
+        else:
+            self.notify("Push-to-Talk disabled.")
+        return True
 
     def _handle_hotkey_play_threadsafe(self, sound_name: str, hotkey: str) -> None:
         """Bridge pynput background thread hotkey callback onto Textual's event loop."""
@@ -326,6 +382,10 @@ class MUCApp(App[None], inherit_bindings=False):
         """Handle StatusBar Listen toggle button."""
         self.action_toggle_listen()
 
+    def on_status_bar_ptt_toggle_requested(self, event: StatusBar.PttToggleRequested) -> None:
+        """Handle StatusBar PTT toggle button."""
+        self.action_toggle_ptt()
+
     # ── Global Keybinding Actions ────────────────────────────────────────────
 
     def action_stop_audio(self) -> None:
@@ -348,6 +408,12 @@ class MUCApp(App[None], inherit_bindings=False):
             except Exception:  # noqa: BLE001
                 quit_key = "<ctrl>+<shift>+q"
             self.start_listening(quit_key)
+
+    def action_toggle_ptt(self) -> None:
+        """Toggle Push-to-Talk on or off."""
+        self.set_ptt_enabled(not self.ptt_manager.enabled)
+        with contextlib.suppress(NoMatches):
+            self.query_one("#settings-tab", SettingsTab).refresh_data()
 
     def action_rescan_sounds(self) -> None:
         """Rescan sound directories and refresh UI."""

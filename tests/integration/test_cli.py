@@ -900,3 +900,97 @@ class TestCLIListen:
         mock_status_cls.return_value.stop.assert_called_once()
         mock_flush.assert_called()
         assert "Stopped listening." in res.output
+
+
+class TestCLIPushToTalk:
+    """Tests for 'muc cli ptt' commands and profile show integration."""
+
+    def test_ptt_status_default(
+        self,
+        cli_runner: CliRunner,
+        patched_profile_manager: MagicMock,
+    ) -> None:
+        """Should display default OFF / Not set PTT status."""
+        res = cli_runner.invoke(cli, ["cli", "ptt"])
+        assert res.exit_code == 0
+        assert "OFF" in res.output
+        assert "Not set" in res.output
+
+        status_res = cli_runner.invoke(cli, ["cli", "ptt", "status"])
+        assert status_res.exit_code == 0
+        assert "Not set" in status_res.output
+
+    def test_ptt_key_enable_disable_toggle_and_clear(
+        self,
+        cli_runner: CliRunner,
+        patched_profile_manager: MagicMock,
+    ) -> None:
+        """Should configure key, enable, disable, toggle, and clear PTT."""
+        profile = patched_profile_manager.get_active_profile.return_value
+
+        # Enable without key fails
+        err_res = cli_runner.invoke(cli, ["cli", "ptt", "enable"])
+        assert err_res.exit_code == 1
+        assert "No push-to-talk key configured" in err_res.output
+
+        # Toggle ON without key fails
+        toggle_err = cli_runner.invoke(cli, ["cli", "ptt", "toggle"])
+        assert toggle_err.exit_code == 1
+
+        # Invalid key fails
+        invalid_res = cli_runner.invoke(cli, ["cli", "ptt", "key", "ctrl+v"])
+        assert invalid_res.exit_code == 1
+        assert "Invalid push-to-talk key" in invalid_res.output
+
+        # Set key
+        key_res = cli_runner.invoke(cli, ["cli", "ptt", "key", "v"])
+        assert key_res.exit_code == 0
+        assert profile.ptt_key == "v"
+        assert profile.ptt_enabled is False
+
+        # Set key with --enable
+        key_enable_res = cli_runner.invoke(cli, ["cli", "ptt", "key", "capslock", "--enable"])
+        assert key_enable_res.exit_code == 0
+        assert profile.ptt_key == "<caps_lock>"
+        assert profile.ptt_enabled is True
+        assert "CAPS_LOCK" in key_enable_res.output
+
+        # Disable
+        dis_res = cli_runner.invoke(cli, ["cli", "ptt", "disable"])
+        assert dis_res.exit_code == 0
+        assert profile.ptt_enabled is False
+
+        # Toggle ON and OFF
+        t_on = cli_runner.invoke(cli, ["cli", "ptt", "toggle"])
+        assert t_on.exit_code == 0
+        assert profile.ptt_enabled is True
+
+        t_off = cli_runner.invoke(cli, ["cli", "ptt", "toggle"])
+        assert t_off.exit_code == 0
+        assert profile.ptt_enabled is False
+
+        # Enable explicitly
+        en_res = cli_runner.invoke(cli, ["cli", "ptt", "enable"])
+        assert en_res.exit_code == 0
+        assert profile.ptt_enabled is True
+
+        # Clear
+        clr_res = cli_runner.invoke(cli, ["cli", "ptt", "clear"])
+        assert clr_res.exit_code == 0
+        assert profile.ptt_key is None
+        assert profile.ptt_enabled is False
+
+    def test_profile_show_displays_ptt(
+        self,
+        cli_runner: CliRunner,
+        patched_profile_manager: MagicMock,
+    ) -> None:
+        """Should display Push-to-Talk state in 'profile show'."""
+        profile = patched_profile_manager.get_active_profile.return_value
+        profile.ptt_key = "v"
+        profile.ptt_enabled = True
+        patched_profile_manager.get_profile.return_value = profile
+
+        res = cli_runner.invoke(cli, ["cli", "profile", "show"])
+        assert res.exit_code == 0
+        assert "Push-to-Talk: ON (V)" in res.output

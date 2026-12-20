@@ -169,6 +169,11 @@ def register_commands(cli_group: click.Group) -> None:
             app.console.print(f"[red]✗[/red] Profile '{name}' not found")
             sys.exit(1)
 
+        from muc.push_to_talk import format_ptt_key
+
+        ptt_state = "ON" if p.ptt_enabled else "OFF"
+        ptt_display = f"{ptt_state} ({format_ptt_key(p.ptt_key)})"
+
         profile_info = f"""[bold cyan]{p.display_name}[/bold cyan] ({p.name})
 
 [bold]Description:[/bold] {p.description or "None"}
@@ -178,7 +183,8 @@ def register_commands(cli_group: click.Group) -> None:
 ├── Volume: {int(p.volume * 100)}%
 ├── Sounds Directory: {p.sounds_dir or "Default"}
 ├── Sounds Directories: {len(p.sounds_dirs)} configured
-└── Custom Hotkeys: {len(p.hotkeys)}
+├── Custom Hotkeys: {len(p.hotkeys)}
+└── Push-to-Talk: {ptt_display}
 
 [bold]Timestamps:[/bold]
 ├── Created: {p.created_at.strftime("%Y-%m-%d %H:%M")}

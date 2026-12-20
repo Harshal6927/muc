@@ -1,8 +1,11 @@
 """Audio device management and playback functionality."""
 
+from __future__ import annotations
+
+import threading
 import time
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import sounddevice as sd
@@ -26,6 +29,9 @@ from muc.exceptions import (
 from muc.logging_config import get_logger
 from muc.validators import DeviceInfo, validate_device
 
+if TYPE_CHECKING:
+    from muc.push_to_talk import PushToTalkManager
+
 logger = get_logger(__name__)
 
 
@@ -39,6 +45,7 @@ class AudioManager:
         console: Console | None = None,
         cache_enabled: bool = True,
         cache_size_mb: int | None = None,
+        ptt_manager: PushToTalkManager | None = None,
     ) -> None:
         """Initialize the AudioManager.
 
@@ -46,12 +53,18 @@ class AudioManager:
             console: Rich console for output (creates new if None)
             cache_enabled: Whether to enable audio caching (default: True)
             cache_size_mb: Maximum cache size in MB (default: 100)
+            ptt_manager: Optional PushToTalkManager to hold a key during playback
 
         """
         self.console = console or Console()
         self.output_device_id: int | None = None
         self._device_info: DeviceInfo | None = None
         self.volume: float = 1.0
+        self.ptt_manager = ptt_manager
+        self._ptt_lock = threading.Lock()
+        self._ptt_watch_gen = 0
+        self._ptt_watch_stop: threading.Event | None = None
+        self._ptt_poll_interval = 0.05
 
         # Caching setup
         self.cache_enabled = cache_enabled
@@ -487,22 +500,32 @@ class AudioManager:
             if max_samples > 0:
                 data = data[:max_samples]
 
+        ptt_acquired = False
         try:
             logger.debug(f"Starting playback to device {self.output_device_id}")
+            ptt_acquired = self._acquire_ptt()
             sd.play(data, samplerate, device=self.output_device_id)
 
             if blocking:
-                # Calculate duration for progress bar
-                duration_seconds = len(data) / samplerate
+                try:
+                    # Calculate duration for progress bar
+                    duration_seconds = len(data) / samplerate
 
-                if show_progress and self.console.is_terminal:
-                    return self._show_progress(audio_file.name, duration_seconds)
+                    if show_progress and self.console.is_terminal:
+                        return self._show_progress(audio_file.name, duration_seconds)
 
-                # Use polling loop instead of sd.wait() to allow KeyboardInterrupt
-                while (stream := self._get_stream()) is not None and stream.active:
-                    time.sleep(0.1)
+                    # Use polling loop instead of sd.wait() to allow KeyboardInterrupt
+                    while (stream := self._get_stream()) is not None and stream.active:
+                        time.sleep(0.1)
+                finally:
+                    if ptt_acquired:
+                        self.release_ptt()
+            elif ptt_acquired:
+                self._start_ptt_watcher()
 
         except sd.PortAudioError as e:
+            if ptt_acquired:
+                self.release_ptt()
             self._device_info = None
             # Device disconnection or error during playback
             if "device" in str(e).lower() or "stream" in str(e).lower():
@@ -516,6 +539,8 @@ class AudioManager:
                 self.console.print(f"[red]Error:[/red] {e}")
             return False
         except (OSError, RuntimeError) as e:
+            if ptt_acquired:
+                self.release_ptt()
             logger.exception("Playback error")
             self.console.print(f"[red]Error:[/red] {e}")
             return False
@@ -597,6 +622,51 @@ class AudioManager:
                 )
                 return True
 
+    def _cancel_ptt_watcher(self) -> None:
+        """Cancel any active non-blocking PTT watcher thread."""
+        with self._ptt_lock:
+            self._ptt_watch_gen += 1
+            if self._ptt_watch_stop is not None:
+                self._ptt_watch_stop.set()
+                self._ptt_watch_stop = None
+
+    def _acquire_ptt(self) -> bool:
+        """Press PTT key if a PushToTalkManager is configured and active."""
+        self._cancel_ptt_watcher()
+        if self.ptt_manager is None:
+            return False
+        return self.ptt_manager.press()
+
+    def release_ptt(self) -> None:
+        """Cancel any active PTT watcher and release any held PTT key."""
+        self._cancel_ptt_watcher()
+        if self.ptt_manager is not None:
+            self.ptt_manager.release()
+
+    def _start_ptt_watcher(self) -> None:
+        """Start a daemon watcher thread to release PTT when non-blocking playback ends."""
+        with self._ptt_lock:
+            self._ptt_watch_gen += 1
+            gen = self._ptt_watch_gen
+            if self._ptt_watch_stop is not None:
+                self._ptt_watch_stop.set()
+            stop_event = threading.Event()
+            self._ptt_watch_stop = stop_event
+
+        def _watch() -> None:
+            while not stop_event.wait(self._ptt_poll_interval):
+                if not self.is_playing():
+                    with self._ptt_lock:
+                        if self._ptt_watch_gen != gen:
+                            return
+                        self._ptt_watch_stop = None
+                    if self.ptt_manager is not None:
+                        self.ptt_manager.release()
+                    return
+
+        thread = threading.Thread(target=_watch, daemon=True)
+        thread.start()
+
     def stop_audio(self) -> None:
         """Stop any currently playing audio."""
         try:
@@ -605,6 +675,8 @@ class AudioManager:
         except (OSError, RuntimeError) as e:
             logger.exception("Error stopping audio")
             self.console.print(f"[red]Error stopping audio:[/red] {e}")
+        finally:
+            self.release_ptt()
 
     @staticmethod
     def _get_stream() -> Any | None:

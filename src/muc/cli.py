@@ -13,6 +13,7 @@ from muc.commands import (
     library,
     playback,
     profiles,
+    ptt,
     queue,
     tools,
 )
@@ -71,7 +72,7 @@ def cli_commands(ctx: click.Context) -> None:
         )
 
 
-for _module in (playback, library, hotkeys, queue, profiles, tools, cache):
+for _module in (playback, library, hotkeys, queue, profiles, ptt, tools, cache):
     _module.register_commands(cli_commands)
 
 

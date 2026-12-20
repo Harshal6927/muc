@@ -173,6 +173,27 @@ class TestStatusDisplay:
         assert "Press F12 or Ctrl+C to stop listening" in custom_output
         assert "ESC" not in custom_output
 
+    def test_build_display_renders_ptt_status(self) -> None:
+        """Test footer displays PTT status when a PTT key is configured."""
+        on_console = make_recording_console()
+        on_status = _make_status_display(
+            console=on_console,
+            ptt_enabled=True,
+            ptt_key="v",
+        )
+        on_output = _render_panel(on_status, on_console)
+        assert "PTT: ON (V)" in on_output
+        assert "Press Ctrl+Shift+Q or Ctrl+C to stop listening" in on_output
+
+        off_console = make_recording_console()
+        off_status = _make_status_display(
+            console=off_console,
+            ptt_enabled=False,
+            ptt_key="<caps_lock>",
+        )
+        off_output = _render_panel(off_status, off_console)
+        assert "PTT: OFF (CAPS_LOCK)" in off_output
+
     @patch("muc.status_display.Live")
     def test_start_stop(
         self,

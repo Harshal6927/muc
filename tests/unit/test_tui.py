@@ -499,3 +499,53 @@ class TestSettingsAndToolsTabs:
                 assert "1 playlist(s)" in pl_hint_after
 
         asyncio.run(run())
+
+    def test_ptt_controls_in_settings_and_status_bar(self, tmp_path: Path, tui_env: Path) -> None:
+        async def run() -> None:
+            app = _make_app(tmp_path, tui_env)
+            async with app.run_test(size=(120, 40)) as pilot:
+                await pilot.pause()
+
+                # Status bar toggle without a configured key stays disabled
+                await pilot.click("#btn-status-ptt")
+                await pilot.pause()
+                assert app.ptt_manager.enabled is False
+
+                # Configure PTT key in Settings -> Push-to-Talk sub-tab
+                app.query_one("#main-tabs", TabbedContent).active = "tab-settings"
+                await pilot.pause(0.05)
+                app.query_one("#settings-subtabs", TabbedContent).active = "subtab-ptt"
+                await pilot.pause(0.05)
+
+                app.query_one("#input-ptt-key", Input).value = "capslock"
+                await pilot.click("#btn-ptt-set")
+                await pilot.pause()
+                assert app.ptt_manager.key == "<caps_lock>"
+                assert app.profile_manager.get_active_profile().ptt_key == "<caps_lock>"
+
+                # Enable via Settings button
+                await pilot.click("#btn-ptt-toggle")
+                await pilot.pause()
+                assert app.ptt_manager.enabled is True
+                assert app.profile_manager.get_active_profile().ptt_enabled is True
+                assert "PTT On" in str(app.query_one("#btn-status-ptt", Button).label)
+
+                # Toggle off via StatusBar button
+                await pilot.click("#btn-status-ptt")
+                await pilot.pause()
+                assert app.ptt_manager.enabled is False
+
+                # Toggle on via 'p' keybinding (focus off Input)
+                app.query_one("#btn-ptt-toggle", Button).focus()
+                await pilot.press("p")
+                await pilot.pause()
+                assert app.ptt_manager.enabled is True
+
+                # Clear key
+                await pilot.click("#btn-ptt-clear")
+                await pilot.pause()
+                assert app.ptt_manager.key is None
+                assert app.ptt_manager.enabled is False
+                assert app.profile_manager.get_active_profile().ptt_key is None
+
+        asyncio.run(run())

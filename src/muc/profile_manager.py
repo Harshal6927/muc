@@ -54,6 +54,8 @@ def _default_settings() -> dict[str, Any]:
         "sounds_dir": str(Path.cwd() / "sounds"),
         "hotkeys": {},
         "hotkey_mode": "merged",
+        "ptt_enabled": False,
+        "ptt_key": None,
         "cache_enabled": True,
         "cache_size_mb": 100,
         "preload_mode": None,
@@ -188,6 +190,27 @@ class Profile:
     def hotkey_mode(self, value: str) -> None:
         """Set hotkey mode."""
         self.settings["hotkey_mode"] = value
+
+    @property
+    def ptt_enabled(self) -> bool:
+        """Get whether Push-to-Talk is enabled."""
+        return bool(self.settings.get("ptt_enabled", False))
+
+    @ptt_enabled.setter
+    def ptt_enabled(self, value: bool) -> None:
+        """Set whether Push-to-Talk is enabled."""
+        self.settings["ptt_enabled"] = bool(value)
+
+    @property
+    def ptt_key(self) -> str | None:
+        """Get the configured Push-to-Talk key."""
+        value = self.settings.get("ptt_key")
+        return str(value) if value is not None else None
+
+    @ptt_key.setter
+    def ptt_key(self, value: str | None) -> None:
+        """Set the Push-to-Talk key."""
+        self.settings["ptt_key"] = value
 
     def get_sounds_paths(self) -> list[Path]:
         """Get configured sounds directories as Path objects.

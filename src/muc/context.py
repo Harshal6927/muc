@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     from muc.audio_manager import AudioManager
     from muc.hotkey_manager import HotkeyManager
     from muc.metadata import MetadataManager
+    from muc.push_to_talk import PushToTalkManager
     from muc.queue_manager import QueueManager
     from muc.soundboard import Soundboard
 
@@ -42,6 +43,7 @@ class AppContext:
         self._profile_manager: ProfileManager | None = None
         self._metadata_manager: MetadataManager | None = None
         self._hotkey_manager: HotkeyManager | None = None
+        self._ptt_manager: PushToTalkManager | None = None
         self._queue_manager: QueueManager | None = None
         self._audio_manager: AudioManager | None = None
         self._soundboard: Soundboard | None = None
@@ -72,6 +74,19 @@ class AppContext:
         return self._hotkey_manager
 
     @property
+    def ptt_manager(self) -> PushToTalkManager:
+        """Return the shared PushToTalkManager initialized from the active profile."""
+        if self._ptt_manager is None:
+            from muc.push_to_talk import PushToTalkManager
+
+            profile = self.profile_manager.get_active_profile()
+            self._ptt_manager = PushToTalkManager(
+                key=profile.ptt_key,
+                enabled=profile.ptt_enabled,
+            )
+        return self._ptt_manager
+
+    @property
     def queue_manager(self) -> QueueManager:
         """Return the shared QueueManager instance."""
         if self._queue_manager is None:
@@ -91,6 +106,7 @@ class AppContext:
                 self.console,
                 cache_enabled=profile.cache_enabled,
                 cache_size_mb=profile.cache_size_mb,
+                ptt_manager=self.ptt_manager,
             )
             resolved_device_id = manager.resolve_output_device(
                 profile.output_device_id,
@@ -131,9 +147,12 @@ class AppContext:
             self._soundboard.metadata.flush()
         if self._audio_manager is not None:
             self._audio_manager.stop_audio()
+        if self._ptt_manager is not None:
+            self._ptt_manager.release()
         self._audio_manager = None
         self._soundboard = None
         self._hotkey_manager = None
+        self._ptt_manager = None
 
 
 def get_app_context(ctx: click.Context) -> AppContext:

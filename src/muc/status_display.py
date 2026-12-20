@@ -12,6 +12,7 @@ from rich.table import Table
 from rich.text import Text
 
 from muc.logging_config import get_logger
+from muc.push_to_talk import format_ptt_key
 
 logger = get_logger(__name__)
 
@@ -29,6 +30,8 @@ class StatusDisplay:
         *,
         is_playing_fn: Callable[[], bool] | None = None,
         quit_hint: str = "Ctrl+Shift+Q or Ctrl+C",
+        ptt_enabled: bool = False,
+        ptt_key: str | None = None,
     ) -> None:
         """Initialize StatusDisplay.
 
@@ -40,6 +43,8 @@ class StatusDisplay:
             hotkey_count: Number of configured hotkeys
             is_playing_fn: Optional callback returning whether audio is currently playing
             quit_hint: Hint text describing the key combination to stop listening
+            ptt_enabled: Whether Push-to-Talk is enabled
+            ptt_key: Configured Push-to-Talk key
 
         """
         self.console = console
@@ -49,6 +54,8 @@ class StatusDisplay:
         self.hotkey_count = hotkey_count
         self._is_playing_fn = is_playing_fn
         self.quit_hint = quit_hint
+        self.ptt_enabled = ptt_enabled
+        self.ptt_key = ptt_key
 
         self.start_time = datetime.now(tz=UTC)
         self.last_played: str | None = None
@@ -140,6 +147,12 @@ class StatusDisplay:
         # Footer
         footer = Text()
         footer.append(f"Hotkeys: {self.hotkey_count} mapped", style="dim")
+        if self.ptt_key is not None:
+            ptt_label = format_ptt_key(self.ptt_key)
+            ptt_state = "ON" if self.ptt_enabled else "OFF"
+            ptt_style = "bold green" if self.ptt_enabled else "dim"
+            footer.append("  │  ", style="dim")
+            footer.append(f"PTT: {ptt_state} ({ptt_label})", style=ptt_style)
         footer.append("  │  ", style="dim")
         footer.append("Press ", style="dim")
         footer.append(self.quit_hint, style="bold yellow")

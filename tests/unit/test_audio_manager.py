@@ -521,3 +521,145 @@ class TestAudioManagerIsPlaying:
             mock_sd.PortAudioError = sd.PortAudioError
             mock_sd.get_stream.return_value = stream
             assert audio_manager.is_playing() is False
+
+
+class TestAudioManagerPushToTalk:
+    """Tests for Push-to-Talk integration during AudioManager playback."""
+
+    def test_blocking_playback_presses_and_releases_ptt(
+        self,
+        ready_audio_manager: AudioManager,
+        temp_sounds_dir: Path,
+        mock_sounddevice: MagicMock,
+        mock_soundfile: MagicMock,
+    ) -> None:
+        """Should press PTT before sd.play() and release on completion."""
+        ptt = MagicMock()
+        ptt.press.return_value = True
+        ready_audio_manager.ptt_manager = ptt
+
+        sound_file = temp_sounds_dir / "sound1.wav"
+        mock_sounddevice.get_stream.return_value = None
+
+        assert ready_audio_manager.play_audio(sound_file, blocking=True, show_progress=False) is True
+        ptt.press.assert_called_once()
+        ptt.release.assert_called()
+
+    def test_blocking_playback_releases_ptt_on_portaudio_error(
+        self,
+        ready_audio_manager: AudioManager,
+        temp_sounds_dir: Path,
+        mock_sounddevice: MagicMock,
+        mock_soundfile: MagicMock,
+    ) -> None:
+        """Should release PTT when sd.play() raises PortAudioError."""
+        ptt = MagicMock()
+        ptt.press.return_value = True
+        ready_audio_manager.ptt_manager = ptt
+        mock_sounddevice.play.side_effect = sd.PortAudioError("Device failed")
+
+        sound_file = temp_sounds_dir / "sound1.wav"
+        assert ready_audio_manager.play_audio(sound_file, blocking=True, show_progress=False) is False
+        ptt.press.assert_called_once()
+        ptt.release.assert_called()
+
+    def test_blocking_playback_releases_ptt_on_keyboard_interrupt(
+        self,
+        ready_audio_manager: AudioManager,
+        temp_sounds_dir: Path,
+        mock_sounddevice: MagicMock,
+        mock_soundfile: MagicMock,
+    ) -> None:
+        """Should release PTT when blocking playback is interrupted."""
+        ptt = MagicMock()
+        ptt.press.return_value = True
+        ready_audio_manager.ptt_manager = ptt
+
+        active_stream = MagicMock(active=True)
+        mock_sounddevice.get_stream.side_effect = None
+        mock_sounddevice.get_stream.return_value = active_stream
+
+        sound_file = temp_sounds_dir / "sound1.wav"
+        with (
+            patch("muc.audio_manager.time.sleep", side_effect=KeyboardInterrupt),
+            pytest.raises(KeyboardInterrupt),
+        ):
+            ready_audio_manager.play_audio(sound_file, blocking=True, show_progress=False)
+
+        ptt.press.assert_called_once()
+        ptt.release.assert_called()
+
+    def test_non_blocking_playback_watcher_releases_when_stream_stops(
+        self,
+        ready_audio_manager: AudioManager,
+        temp_sounds_dir: Path,
+        mock_sounddevice: MagicMock,
+        mock_soundfile: MagicMock,
+    ) -> None:
+        """Should keep PTT held while playing and release once stream stops."""
+        import time
+
+        ptt = MagicMock()
+        ptt.press.return_value = True
+        ready_audio_manager.ptt_manager = ptt
+        ready_audio_manager._ptt_poll_interval = 0.01
+
+        stream = MagicMock(active=True)
+        mock_sounddevice.get_stream.side_effect = None
+        mock_sounddevice.get_stream.return_value = stream
+
+        sound_file = temp_sounds_dir / "sound1.wav"
+        assert ready_audio_manager.play_audio(sound_file, blocking=False) is True
+        ptt.press.assert_called_once()
+        ptt.release.reset_mock()
+
+        time.sleep(0.03)
+        ptt.release.assert_not_called()
+
+        stream.active = False
+        deadline = time.monotonic() + 1.0
+        while ptt.release.call_count == 0 and time.monotonic() < deadline:
+            time.sleep(0.01)
+
+        ptt.release.assert_called_once()
+
+    def test_stop_audio_cancels_watcher_and_releases_ptt(
+        self,
+        ready_audio_manager: AudioManager,
+        temp_sounds_dir: Path,
+        mock_sounddevice: MagicMock,
+        mock_soundfile: MagicMock,
+    ) -> None:
+        """Should cancel watcher and release PTT immediately on stop_audio()."""
+        ptt = MagicMock()
+        ptt.press.return_value = True
+        ready_audio_manager.ptt_manager = ptt
+        ready_audio_manager._ptt_poll_interval = 0.01
+
+        stream = MagicMock(active=True)
+        mock_sounddevice.get_stream.side_effect = None
+        mock_sounddevice.get_stream.return_value = stream
+
+        sound_file = temp_sounds_dir / "sound1.wav"
+        assert ready_audio_manager.play_audio(sound_file, blocking=False) is True
+        ptt.release.reset_mock()
+
+        ready_audio_manager.stop_audio()
+        ptt.release.assert_called_once()
+
+    def test_ptt_disabled_does_not_spawn_watcher(
+        self,
+        ready_audio_manager: AudioManager,
+        temp_sounds_dir: Path,
+        mock_sounddevice: MagicMock,
+        mock_soundfile: MagicMock,
+    ) -> None:
+        """Should not spawn a watcher thread when ptt.press() returns False."""
+        ptt = MagicMock()
+        ptt.press.return_value = False
+        ready_audio_manager.ptt_manager = ptt
+
+        sound_file = temp_sounds_dir / "sound1.wav"
+        with patch.object(ready_audio_manager, "_start_ptt_watcher") as mock_watch:
+            assert ready_audio_manager.play_audio(sound_file, blocking=False) is True
+            mock_watch.assert_not_called()

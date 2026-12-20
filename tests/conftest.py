@@ -213,10 +213,11 @@ def mock_soundfile() -> Iterator[MagicMock]:
 
 @pytest.fixture
 def mock_pynput() -> Iterator[MagicMock]:
-    """Mock pynput keyboard module for testing hotkey listeners."""
-    with patch("muc.soundboard.keyboard") as mock_kb:
+    """Mock pynput keyboard module for testing hotkey listeners and PTT controller."""
+    with patch("muc.soundboard.keyboard") as mock_kb, patch("muc.push_to_talk.keyboard", mock_kb):
         mock_listener = MagicMock()
         mock_kb.GlobalHotKeys.return_value = mock_listener
+        mock_kb.Controller.return_value = MagicMock()
         yield mock_kb
 
 

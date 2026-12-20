@@ -12,6 +12,7 @@ from textual.containers import Container, Horizontal, Vertical
 from textual.widgets import Button, DataTable, Input, Label, Static, TabbedContent, TabPane
 
 from muc.context import save_profile_device
+from muc.push_to_talk import format_ptt_key
 from muc.sounds_directories import SoundsDirectoryManager
 from muc.tui.screens.modals import AddDirectoryModal, ConfirmModal, CreateProfileModal
 
@@ -85,6 +86,23 @@ class SettingsTab(Container):
                     yield Button("Preload All", id="btn-cache-preload-all")
                     yield Button("Clear Cache", id="btn-cache-clear", variant="error")
 
+            with TabPane("Push-to-Talk", id="subtab-ptt"):
+                yield Static("", id="ptt-status-box", classes="stats-box")
+                with Horizontal(classes="form-row"):
+                    yield Label("PTT Key:", classes="form-label")
+                    yield Input(value="", placeholder="e.g. v, caps_lock, lalt, space, f13", id="input-ptt-key")
+                    yield Button("Set Key", id="btn-ptt-set", variant="primary")
+                with Horizontal(classes="action-bar"):
+                    yield Button("Enable PTT", id="btn-ptt-toggle", variant="primary")
+                    yield Button("Clear Key", id="btn-ptt-clear", variant="error")
+                yield Static(
+                    "When enabled, MUC holds this keyboard key while audio plays and releases it when playback stops.\n"
+                    "Supported single keys: a-z, 0-9, space, tab, caps_lock, lalt, ralt, lctrl, rctrl, lshift, rshift, "
+                    "f1-f24, etc.",
+                    id="ptt-hint",
+                    classes="hint-text",
+                )
+
     def on_mount(self) -> None:
         """Initialize tables and load settings data."""
         self.query_one("#devices-table", DataTable).add_columns("ID", "Device Name", "In", "Out", "Status")
@@ -99,6 +117,7 @@ class SettingsTab(Container):
         self._refresh_profiles()
         self._refresh_directories()
         self._refresh_cache()
+        self._refresh_ptt()
 
     def _refresh_devices(self) -> None:
         am = self.muc_app.audio_manager
@@ -194,6 +213,26 @@ class SettingsTab(Container):
         self.query_one("#cache-stats-box", Static).update(text)
         self.query_one("#input-cache-size", Input).value = str(profile.cache_size_mb)
 
+    def _refresh_ptt(self) -> None:
+        ptt = self.muc_app.ptt_manager
+        state = "[bold green]Enabled[/bold green]" if ptt.enabled else "[dim]Disabled[/dim]"
+        key_display = format_ptt_key(ptt.key)
+        holding = "[bold green]Holding[/bold green]" if ptt.is_holding else "[dim]Idle[/dim]"
+        text = f"[bold]Status:[/bold] {state}   [bold]Key:[/bold] {key_display}   [bold]State:[/bold] {holding}"
+        self.query_one("#ptt-status-box", Static).update(text)
+
+        toggle_btn = self.query_one("#btn-ptt-toggle", Button)
+        if ptt.enabled:
+            toggle_btn.label = "Disable PTT"
+            toggle_btn.variant = "warning"
+        else:
+            toggle_btn.label = "Enable PTT"
+            toggle_btn.variant = "primary"
+
+        ptt_input = self.query_one("#input-ptt-key", Input)
+        if not ptt_input.has_focus:
+            ptt_input.value = ptt.key or ""
+
     def _selected_device_id(self) -> int | None:
         table = self.query_one("#devices-table", DataTable)
         if not self._device_ids or table.cursor_row < 0 or table.cursor_row >= len(self._device_ids):
@@ -225,6 +264,27 @@ class SettingsTab(Container):
             self._handle_dir_button(btn_id)
         elif btn_id.startswith("btn-cache-"):
             self._handle_cache_button(btn_id)
+        elif btn_id.startswith("btn-ptt-"):
+            self._handle_ptt_button(btn_id)
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        """Apply PTT key when Enter is pressed in the PTT key input."""
+        if event.input.id == "input-ptt-key":
+            self._handle_ptt_button("btn-ptt-set")
+
+    def _handle_ptt_button(self, btn_id: str) -> None:
+        if btn_id == "btn-ptt-set":
+            raw_key = self.query_one("#input-ptt-key", Input).value
+            if self.muc_app.set_ptt_key(raw_key):
+                self._refresh_ptt()
+                self.query_one("#input-ptt-key", Input).value = self.muc_app.ptt_manager.key or ""
+        elif btn_id == "btn-ptt-toggle":
+            self.muc_app.set_ptt_enabled(not self.muc_app.ptt_manager.enabled)
+            self._refresh_ptt()
+        elif btn_id == "btn-ptt-clear":
+            self.muc_app.clear_ptt_key()
+            self._refresh_ptt()
+            self.query_one("#input-ptt-key", Input).value = ""
 
     def _handle_device_button(self, btn_id: str) -> None:
         am = self.muc_app.audio_manager

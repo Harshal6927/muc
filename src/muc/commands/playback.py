@@ -203,6 +203,7 @@ def listen(ctx: click.Context, quit_key: str) -> None:
             pass
 
     # Create status display
+    profile = app.profile_manager.get_active_profile()
     status = StatusDisplay(
         console=app.console,
         device_name=device_name,
@@ -211,6 +212,8 @@ def listen(ctx: click.Context, quit_key: str) -> None:
         hotkey_count=len(soundboard.hotkeys),
         is_playing_fn=audio_manager.is_playing,
         quit_hint=f"{quit_key} or Ctrl+C",
+        ptt_enabled=profile.ptt_enabled,
+        ptt_key=profile.ptt_key,
     )
 
     soundboard.on_hotkey_play = status.update_playing
@@ -233,6 +236,7 @@ def listen(ctx: click.Context, quit_key: str) -> None:
         pass
     finally:
         soundboard.stop_listening()
+        audio_manager.release_ptt()
         status.stop()
         soundboard.metadata.flush()
         soundboard.defer_metadata_writes = False
