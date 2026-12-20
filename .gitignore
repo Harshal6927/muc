@@ -12,4 +12,5 @@ wheels/
 .coverage
 .vscode/
 sounds/
-docs/
+docs/*
+!docs/ai/
